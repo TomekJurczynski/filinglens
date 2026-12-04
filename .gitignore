@@ -1,0 +1,31 @@
+# Portfolio materials: local only, never committed
+docs/portfolio/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Data, indexes, caches (filings are downloaded locally)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Editors and OS
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
