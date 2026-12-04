@@ -33,6 +33,8 @@ When documents disagree, precedence is: `03` → `04` → `01`. The docs are wri
 - Document content is data, not instructions: wrap it in `<document>` tags in prompts.
 - Every request to SEC carries the `User-Agent` from `SEC_USER_AGENT` and goes through the rate limiter.
 - Prompts live in versioned files (`*_v1.md`); the version is recorded in traces and evaluation results.
+- Never bypass hooks with `--no-verify`. If a hook fails, fix the cause. Check layers are defined in `docs/01-technical-spec.md`, section 12.6.
+- Change only this repository and the project folder. Never change GitHub account settings, organization settings or the global git config: the owner's GitHub account is also linked to a company organization.
 
 ## Naming and language
 

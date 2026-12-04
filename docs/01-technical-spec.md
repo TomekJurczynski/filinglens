@@ -232,7 +232,7 @@ Wszystkie dane wejściowe pochodzą z publicznej bazy SEC EDGAR (sec.gov): jest 
 3. Zapisz główny dokument HTML (lub wydrukuj do PDF) jako `<spolka>_10-K_<rok>.html` w `data/`.
 4. Powtórz dla trzech spółek z różnych branż.
 
-**Formaty w ingestii:** system obsługuje dwa formaty wejściowe: HTML z EDGAR (domyślny, dokładniejszy, bo zachowuje strukturę sekcji i tabel) i PDF (dokumenty wgrywane przez użytkownika). W HTML zamiast numeru strony cytat wskazuje sekcję i numer akapitu, np. „apple\_10-K\_2025, Item 1A, akapit 14”.
+**Formaty w ingestii:** system obsługuje dwa formaty wejściowe: HTML z EDGAR (domyślny, dokładniejszy, bo zachowuje strukturę sekcji i tabel) i PDF (dokumenty wgrywane przez użytkownika). W HTML zamiast numeru strony cytat wskazuje sekcję i numer akapitu, np. „aapl\_10-K\_2025, Item 1A, para 14”.
 
 **Zakres geograficzny:** wersja 1.0 obejmuje spółki raportujące do SEC. Spółki z Polski i UE publikują raporty roczne w formacie ESEF (iXBRL), dostępne na ich stronach i zbierane m.in. w filings.xbrl.org. Ich obsługa to rozszerzenie po 1.0 (rozdział 14), bo nie mają tak spójnego API jak SEC.
 
@@ -240,9 +240,9 @@ Wszystkie dane wejściowe pochodzą z publicznej bazy SEC EDGAR (sec.gov): jest 
 
 1. **Parsowanie.** Raporty HTML z EDGAR czyta parser HTML (selectolax lub BeautifulSoup) z podziałem na sekcje Item; PDF czyta pdfplumber strona po stronie. Tabele z `extract_tables()` zamieniamy na tekst wierszami `komórka | komórka` i dokładamy do tekstu strony. Każda strona zachowuje swój numer.
 2. **Rozpoznanie sekcji (rozszerzenie).** W 10-K ważne sekcje mają stałe nagłówki: Item 1A (ryzyka), Item 7 (MD&A), Item 8 (sprawozdania). Zapisujemy sekcję w metadanych, żeby agent mógł filtrować.
-3. **Podział.** 900 znaków, zakładka 120 znaków, dzielenie po akapitach, potem zdaniach. Rozmiar to hiperparametr: testujemy 600, 900 i 1200 w ewaluacji.
-4. **Stabilne ID.** `chunk_id = sha256(company | doc_id | page | index)[:16]`. To samo wejście daje to samo ID, więc ponowna ingestia nadpisuje (upsert), a nie dubluje.
-5. **Metadane fragmentu:** `chunk_id, company (znormalizowana), ticker, doc_id, doc_type, year, page, section, source_label ("apple_10-K_2025.pdf s.23")`.
+3. **Podział.** 900 znaków, zakładka 120 znaków, dzielenie po akapitach, potem zdaniach. Rozmiar to hiperparametr: testujemy 600, 900 i 1200 w ewaluacji, zawsze z zakładką 120. Sąsiednie fragmenty tej samej sekcji lub strony mają zakładkę co najmniej 120 znaków; samo `RecursiveCharacterTextSplitter` tego nie gwarantuje, więc zapewnia to chunker i sprawdza test.
+4. **Stabilne ID.** `chunk_id = sha256(company | doc_id | location | index)[:16]`, gdzie `location` to numer strony dla PDF albo `section:paragraph` dla HTML. To samo wejście daje to samo ID, więc ponowna ingestia nadpisuje (upsert), a nie dubluje.
+5. **Metadane fragmentu:** `chunk_id, company (znormalizowana), ticker, doc_id, doc_type, year, location, page, section, paragraph, source_label ("report.pdf, p. 23" dla PDF, "aapl_10-K_2025, Item 1A, para 14" dla HTML)`. `page` ma wartość tylko dla PDF, `paragraph` tylko dla HTML.
 6. **Embedding i zapis.** Wsadowo po 128 fragmentów. Model embeddingów i jego wersja zapisane w metadanych kolekcji: zmiana modelu wymaga przebudowy indeksu.
 7. **Dane z EDGAR.** Fakty XBRL (przychody, zysk netto, dług, gotówka) zapisujemy jako tabelę w osobnym magazynie (SQLite lub JSON), a nie jako tekst do embeddingu. Liczby pobieramy dokładnie, nie przez podobieństwo.
 
@@ -272,7 +272,7 @@ Wszystkie dane wejściowe pochodzą z publicznej bazy SEC EDGAR (sec.gov): jest 
 
 ### 6.4 Eksperymenty do przeprowadzenia
 
-- Rozmiar fragmentu: 600 / 900 / 1200 znaków.
+- Rozmiar fragmentu: 600 / 900 / 1200 znaków (zakładka zawsze 120).
 - Model embeddingów: bge-small vs bge-m3.
 - Liczba kandydatów do rerankingu: 10 / 15 / 30 (koszt czasu vs precyzja).
 - Dodanie do fragmentu kontekstu nagłówka („Apple 10-K 2025, Item 1A”) przed embeddingiem.
@@ -343,7 +343,7 @@ Severity = Literal["High", "Medium", "Low"]
 
 class Citation(BaseModel):
     chunk_id: str
-    source_label: str            # "apple_10-K_2025.pdf s.23"
+    source_label: str            # "report.pdf, p. 23" | "aapl_10-K_2025, Item 1A, para 14"
     quote: str = Field(max_length=300)  # dosłowny fragment, sprawdzany w kodzie
 
 class Finding(BaseModel):
@@ -388,7 +388,7 @@ Cytaty niespełniające warunków są usuwane. Ustalenie bez cytatów wypada, a 
 
 | Zagrożenie | Zabezpieczenie |
 | --- | --- |
-| Halucynacja odpowiedzi bez danych | Próg podobieństwa najlepszego fragmentu; poniżej progu odpowiedź `insufficient_evidence=true` bez wywołania LLM |
+| Halucynacja odpowiedzi bez danych | Próg `MIN_RELEVANCE_SCORE` na podobieństwie kosinusowym najlepszego fragmentu z wyszukiwania wektorowego (nie na wyniku RRF ani rerankera); poniżej progu odpowiedź `insufficient_evidence=true` bez wywołania LLM. Wartość 0,30 jest robocza, do kalibracji w etapie 3 na pytaniach bez odpowiedzi |
 | Prompt injection w PDF („ignore previous instructions…”) | Fragmenty w znacznikach `<document>`; instrukcja systemowa, że treść dokumentów to dane; narzędzia agenta wyłącznie do odczytu; test z zatrutym PDF w zestawie testów |
 | Nieskończona pętla agenta, koszt | Limity kroków, kosztów i brak postępu (rozdział 7.2); timeout całego zapytania 120 s |
 | Złośliwy lub ogromny plik | Tylko `text/html` i `application/pdf`, limit 50 MB i 500 stron, sanityzacja nazwy pliku (brak `../`), zapis pod UUID |
@@ -421,11 +421,17 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
 ```json
 {"id": "q017", "company": "apple", "category": "numeric",
  "question": "...", "reference_answer": "...",
- "gold_chunk_ids": ["a1b2...", "c3d4..."], "gold_pages": ["apple_10-K_2025.pdf s.41"],
+ "gold_evidence": [{"doc_id": "aapl_10-K_2025", "section": "Item 7", "quote": "..."}],
  "answerable": true, "difficulty": "medium"}
 ```
 
-**Jak oznaczać:** najpierw pytanie i odpowiedź wzorcowa z PDF w ręku, potem wyszukanie `gold_chunk_ids` narzędziem pomocniczym i ręczne potwierdzenie. Oznaczenie po ID fragmentu zastępuje przybliżanie trafności słowami kluczowymi. 10 pytań oznacz dwukrotnie w odstępie tygodnia i sprawdź zgodność z samym sobą.
+**Wzorcem jest dowód, nie fragment.** `gold_evidence` to dosłowne cytaty z raportu. Pole `gold_chunk_ids` nie jest wpisywane ręcznie: wylicza się je automatycznie dla danego indeksu jako fragmenty, które zawierają cytat (po normalizacji białych znaków). Dzięki temu zmiana chunkingu nie unieważnia oznaczeń. Dowód, którego nie zawiera żaden fragment, runner zgłasza jako błąd, a nie pomija (zabezpieczenie).
+
+**Długość cytatu:** `quote` ma najwyżej 120 znaków (= `CHUNK_OVERLAP`), więc zawsze mieści się w całości w jakimś fragmencie. Warunek: cytat pochodzi z jednej sekcji (HTML) lub strony (PDF), a chunker gwarantuje tam zakładkę co najmniej 120 znaków między sąsiednimi fragmentami.
+
+Pytania bez odpowiedzi mają pustą listę `gold_evidence`.
+
+**Jak oznaczać:** najpierw pytanie i odpowiedź wzorcowa z raportem w ręku, potem skopiowanie dosłownego cytatu z dokumentu (`quote` ma najwyżej 120 znaków) i sprawdzenie narzędziem pomocniczym, które fragmenty go zawierają. Oznaczenie dowodem zastępuje przybliżanie trafności słowami kluczowymi. 10 pytań oznacz dwukrotnie w odstępie tygodnia i sprawdź zgodność z samym sobą.
 
 **Zbiór zamrożony:** po oznaczeniu `qa_v1` się nie zmienia. Nowe pytania trafiają do `qa_v2`, a wyniki zawsze podajemy z wersją zbioru. Odkładamy 20 pytań jako zbiór testowy, którego nie używamy przy strojeniu.
 
@@ -617,7 +623,7 @@ Każda warstwa łapie błędy wcześniej i taniej niż następna. Szybkie sprawd
 | 8. Wydanie (`release.yml`) | Tag `v*` | Pełna ewaluacja, test e2e, obraz w GHCR, GitHub Release, opcjonalne wdrożenie | Kilkanaście minut |
 | 9. Dependabot | Co tydzień | Aktualizacje zależności (uv) i akcji GitHub jako osobne PR, sprawdzane przez warstwę 5 | — |
 
-Hooki instaluje `make install` (`pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push`). Pomijanie hooków (`--no-verify`) jest dozwolone tylko w wyjątkowych sytuacjach i i tak zatrzyma się na CI.
+Hooki instaluje `make install` (`pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push`). Pomijanie hooków (`--no-verify`) jest zabronione: gdy hook zawodzi, naprawiamy przyczynę.
 
 ## 13. Plan etapów
 
@@ -653,7 +659,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 
 ### Etap 3 · Ewaluacja bazowa (v0.3)
 
-- [ ] Dokończ 100 pytań z `gold_chunk_ids`, odetnij 20 testowych
+- [ ] Dokończ 100 pytań z `gold_evidence`, odetnij 20 testowych
 - [ ] Metryki wyszukiwania, sędzia faithfulness i correctness, kalibracja na 30 ręcznych ocenach
 - [ ] Wersja bazowa z 6 stałymi zapytaniami w `baseline/` i generator raportu
 - [ ] Pomiar trzech trybów wyszukiwania i eksperyment z rozmiarem fragmentu
@@ -696,7 +702,7 @@ Największe ryzyko projektu to nie technologia, tylko zbudowanie agenta przed rz
 | Ryzyko | Skutek | Ograniczenie ryzyka |
 | --- | --- | --- |
 | Agent jest droższy i wolniejszy od wersji bazowej bez poprawy jakości | Złożoność bez korzyści | Porównanie z `baseline` na tym samym zbiorze; agent wchodzi do 1.0 tylko przy poprawie correctness lub pokrycia |
-| Oznaczanie 100 pytań zajmuje dużo czasu | Opóźnienie etapu 3 | 10 pytań dziennie; narzędzie pomocnicze do wyszukania `gold_chunk_ids` |
+| Oznaczanie 100 pytań zajmuje dużo czasu | Opóźnienie etapu 3 | 10 pytań dziennie; narzędzie pomocnicze do wyszukania i sprawdzenia dowodów (`gold_evidence`) |
 | Sędzia LLM jest pobłażliwy | Zawyżone metryki | Sędzia innej rodziny + kalibracja na 30 ręcznych ocenach |
 | Zmiany API lub cen dostawcy | Awaria lub wzrost kosztów | Warstwa LiteLLM, zapasowy model, koszt w każdym trace |
 | Tabele w PDF parsowane błędnie | Złe liczby | Liczby z XBRL przez `get_financial_table`, nie z tekstu PDF |

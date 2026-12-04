@@ -50,10 +50,17 @@ Po instalacji zamknij i otwórz terminal, potem:
 
 ```powershell
 uv python install 3.12
-git config --global core.autocrlf false
-git config --global init.defaultBranch main
 gh auth login
 ```
+
+Ustawienia Gita robimy tylko lokalnie, w folderze projektu (po `git init -b main`):
+
+```powershell
+git config --local core.autocrlf false
+git config --local core.longpaths true
+```
+
+Nie zmieniamy globalnej konfiguracji Gita ani ustawień konta GitHub, bo konto jest też podpięte do organizacji firmowej.
 
 Rozszerzenia VS Code: Python, Pylance, Ruff, Even Better TOML, Claude Code.
 
@@ -64,7 +71,7 @@ Rozszerzenia VS Code: Python, Pylance, Ruff, Even Better TOML, Claude Code.
 | Spacje w ścieżce `Programowanie z AI` | Zawsze cudzysłów w poleceniach; w kodzie tylko `pathlib.Path`, nigdy sklejanie stringów |
 | Końce linii CRLF psują hooki i diff | Plik `.gitattributes` z `* text=auto eol=lf` w pierwszym commicie |
 | Modele Hugging Face zapełniają dysk C: | Zmienna `HF_HOME=D:\hf-cache` w `.env` (ładowana przez Settings przed importem modeli) |
-| Długie ścieżki w `site-packages` | `git config --global core.longpaths true`; jeśli trzeba, włącz LongPathsEnabled w rejestrze |
+| Długie ścieżki w `site-packages` | `git config --local core.longpaths true` w folderze projektu; jeśli trzeba, włącz LongPathsEnabled w rejestrze |
 | PyTorch (zależność sentence-transformers) to ~1 GB | Pierwsza instalacja trwa; wersja CPU wystarcza |
 | Kodowanie znaków w konsoli | `PYTHONUTF8=1` w `.env`; pliki zawsze otwierane z `encoding="utf-8"` |
 
@@ -82,15 +89,15 @@ Nazwy modeli u dostawców zmieniają się często. Przed startem sprawdź aktual
 
 ## 4. Kolejność startu (etap 1, dzień 1)
 
-1. Repozytorium: `git init`, `LICENSE` (MIT), `.gitattributes`, `.gitignore` (już istnieje: Python, `.env`, `data/`, `docs/portfolio/`, `.venv/`), `README.md`, `CHANGELOG.md`.
-2. `uv init --package --name filinglens`, Python 3.12, zależności z rozdziału 4.1.
+1. Pliki repozytorium: `LICENSE` (MIT), `README.md`, `CHANGELOG.md`. Repozytorium (`git init`), `.gitattributes` i `.gitignore` (Python, `.env`, `data/`, `docs/portfolio/`, `.venv/`) już istnieją.
+2. `uv init --package --name filinglens`, Python 3.12 przypięty przez `uv python pin 3.12`, zależności z rozdziału 4.1.
 3. Szkielet katalogów z rozdziału 5 specyfikacji technicznej (puste moduły z docstringiem).
 4. `config.py` (Settings), `logging.py`, `core/schemas.py` z testami.
 5. `ruff`, `mypy`, `pytest`, hooki pre-commit, commit-msg i pre-push zgodnie z rozdziałem 12.6 specyfikacji technicznej.
 6. `Makefile` z celami: `install`, `lint`, `type`, `test`, `test-all`, `api`, `ui`, `ingest`, `eval`, `eval-compare`, `reindex`, `up`, `down`.
 7. `.github/workflows/ci.yml` i szablon PR.
 8. Pierwsze ADR: 0001-langgraph, 0002-chroma-local-qdrant-target, 0003-langfuse.
-9. Repozytorium na GitHubie już istnieje (puste, prywatne): `https://github.com/TomekJurczynski/filinglens`. Podłącz je poleceniem `git remote add origin https://github.com/TomekJurczynski/filinglens.git`, wypchnij `main` i włącz ochronę gałęzi `main`.
+9. Repozytorium na GitHubie już istnieje: `https://github.com/TomekJurczynski/filinglens`, jest podpięte jako `origin`, a `main` jest wypchnięty; nie tworzymy nowego. Ochrona gałęzi w darmowym planie wymaga repozytorium publicznego, więc w przyroście 1.2 najpierw je upubliczniamy, a potem włączamy ochronę `main`.
 
 **Brama etapu 1:** `make lint type test` przechodzi lokalnie, CI na GitHubie jest zielone, testy schematów odrzucają `severity="Critical"`.
 
@@ -137,7 +144,7 @@ TOP_K_BM25=20
 RERANK_CANDIDATES=15
 TOP_K_FINAL=6
 RRF_K=60
-MIN_RELEVANCE_SCORE=0.30          # poniżej: insufficient_evidence bez wywołania LLM
+MIN_RELEVANCE_SCORE=0.30          # cosinus najlepszego fragmentu z wyszukiwania wektorowego; poniżej: insufficient_evidence bez LLM; wartość robocza, kalibracja w etapie 3
 
 # --- Magazyny ---
 DATA_DIR=./data
@@ -311,7 +318,12 @@ Spółki używają różnych znaczników dla tej samej wielkości. `get_financia
 
 Dla banków (JPM) część metryk nie ma sensu (np. marża brutto); narzędzie zwraca wtedy `ok: false` z wyjaśnieniem, a nie zero.
 
-Fakty filtrujemy po `form == "10-K"` i `fp == "FY"`, a przy duplikatach bierzemy najnowszy `filed`.
+Fakty filtrujemy po `form == "10-K"` i `fp == "FY"`. To nie wystarcza: pola `fy` i `fp` opisują raport, w którym fakt się pojawił, a nie okres liczby, więc raport zawiera też lata porównawcze z tym samym `fy`. Okres rozpoznajemy po datach:
+
+- **przepływy** (np. przychody, zysk, capex): `end` = koniec żądanego roku obrotowego, a okres od `start` do `end` trwa ok. 12 miesięcy (350–380 dni, bo lata 52/53-tygodniowe);
+- **stany** (np. gotówka, dług): `end` = koniec roku obrotowego.
+
+Przy duplikatach tego samego okresu bierzemy najnowszy `filed`.
 
 ## 8. Prompty startowe
 

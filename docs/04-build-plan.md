@@ -44,14 +44,14 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 0.3 Poznanie danych i szkic pytań
 
-- **Kroki:** przeczytaj Item 1A i Item 7 jednego raportu. Napisz 30 pytań z odpowiedziami wzorcowymi, na razie bez `gold_chunk_ids`.
+- **Kroki:** przeczytaj dokładnie Item 1A i Item 7 jednego raportu, a raport drugiej spółki przejrzyj pod kątem pytań porównawczych. Napisz 30 pytań z odpowiedziami wzorcowymi i dowodami `gold_evidence` (format z rozdziału 9.1 specyfikacji technicznej), bez `gold_chunk_ids`.
 - **Commity:**
   - `eval(dataset): add 30 draft questions with reference answers`
 - **Gotowe, gdy:** `evals/datasets/qa_draft.jsonl` ma 30 rekordów ze wszystkich 6 kategorii.
 
 ### 0.4 Rozpoznanie API SEC
 
-- **Kroki:** wywołaj ręcznie `company_tickers.json`, `submissions` i `companyfacts` dla AAPL. Zanotuj strukturę odpowiedzi, limity i nazwy znaczników XBRL.
+- **Kroki:** wywołaj ręcznie `company_tickers.json`, `submissions` i `companyfacts` dla AAPL. Zanotuj strukturę odpowiedzi, limity i nazwy znaczników XBRL. Sprawdź w pobranych raportach JPM, czy Item 7 zawiera treść, czy tylko odsyła do innej części dokumentu, i zapisz wynik w `docs/edgar-notes.md`.
 - **Commity:**
   - `docs: add SEC EDGAR API notes`
 - **Gotowe, gdy:** `docs/edgar-notes.md` opisuje 3 endpointy z przykładami pól.
@@ -62,10 +62,11 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 1.1 Szkielet projektu — `chore/bootstrap`
 
-- **Kroki:** `git init`, uv z paczką `filinglens`, struktura katalogów, ruff, mypy, pytest, pre-commit, `.gitattributes`, `.gitignore`, Makefile.
+- **Kroki:** uv z paczką `filinglens`, Python 3.12 przypięty przez `uv python pin 3.12`, struktura katalogów, ruff, mypy, pytest, pre-commit, `.gitignore` (rozszerzenie), Makefile, `LICENSE` (MIT, rok 2026, imię i nazwisko właściciela; zapytaj o nie przed dodaniem).
 - **Commity:**
   - `chore: initialize uv project with src layout`
-  - `chore: add gitattributes and gitignore`
+  - `chore: extend gitignore`
+  - `chore: add mit license`
   - `chore: add ruff, mypy and pytest configuration`
   - `chore: add pre-commit with ruff, gitleaks and commitizen`
   - `chore: add pre-push hook with mypy and fast tests`
@@ -75,14 +76,14 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 1.2 CI i decyzje — `ci/github-actions`
 
-- **Kroki:** `ci.yml`, szablon PR, ADR 0001–0003, repozytorium na GitHubie, ochrona `main`.
+- **Kroki:** `ci.yml`, szablon PR, ADR 0001–0003, repozytorium na GitHubie (https://github.com/TomekJurczynski/filinglens już istnieje i jest podpięte jako `origin`; nie tworzymy nowego), upublicznienie repozytorium (po sprawdzeniu, że historia nie zawiera sekretów ani prywatnych danych), potem ochrona `main`.
 - **Commity:**
   - `ci: add lint, type check and test workflow`
   - `ci: add gitleaks and coverage to workflow`
   - `ci: add dependabot for uv and github actions`
   - `docs: add pull request template`
   - `docs(adr): record langgraph, chroma and langfuse decisions`
-- **Gotowe, gdy:** CI zielone na GitHubie; push bezpośrednio do `main` zablokowany.
+- **Gotowe, gdy:** CI zielone na GitHubie; repozytorium publiczne; push bezpośrednio do `main` zablokowany.
 
 ### 1.3 Konfiguracja i logi — `feat/config-logging`
 
@@ -226,12 +227,12 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 - **Commity:**
   - `feat(evals): add cli to search candidate gold chunks for a question`
-- **Gotowe, gdy:** dla pytania CLI pokazuje 10 kandydatów z `chunk_id`, a wybór zapisuje się do rekordu.
+- **Gotowe, gdy:** dla pytania CLI pokazuje 10 kandydatów z `chunk_id`, wybór zapisuje do rekordu dosłowny cytat w `gold_evidence`, a `gold_chunk_ids` wyliczają się z cytatów dla bieżącego indeksu.
 
 ### 3.2 Zbiór 100 pytań — `eval/dataset-qa-v1`
 
 - **Commity:**
-  - `eval(dataset): label gold chunks for first 30 questions`
+  - `eval(dataset): verify gold evidence for first 30 questions`
   - `eval(dataset): add questions 31-100`
   - `eval(dataset): freeze qa_v1 and split 20 held-out questions`
 - **Gotowe, gdy:** 100 rekordów, kategorie zgodne z rozdziałem 9.1, plik walidowany przez test schematu.
@@ -317,6 +318,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
   - `feat(agent): add plan and reflect prompts v1`
   - `feat(agent): add plan, act, tools, reflect, synthesize and guard nodes`
   - `feat(agent): enforce step, cost and no-progress stop conditions in code`
+- **Do ustalenia przed implementacją:** definicja „niezależnych dowodów” w warunku stopu (rozdział 7.2 specyfikacji technicznej).
 - **Gotowe, gdy:** agent generuje raport dla AAPL lokalnie.
 
 ### 4.5 Testy agenta — `test/agent-fake-llm`
@@ -447,11 +449,10 @@ Zasady: tylko liczby z `evals/results/` i Langfuse, nic szacowanego; na zrzutach
 
 ### 6.4 README i wizytówka repozytorium — `docs/readme-showcase`
 
-- **Kroki:** skopiuj do `docs/assets/` tylko obrazy, których używa README (okładka, „How it works”, GIF, wykres wyników). Napisz README w kolejności: okładka, jedno zdanie, odznaki (CI, pokrycie, wersja, licencja), GIF, „Jak to działa”, tabela wyników, szybki start w 3 poleceniach, architektura, link do case study na stronie portfolio i do demo. Na GitHubie: opis, tematy, obraz podglądu (`cover.png`), przypięcie repozytorium, notatki wydania v1.0.0 z tabelą metryk. Licencja MIT.
+- **Kroki:** skopiuj do `docs/assets/` tylko obrazy, których używa README (okładka, „How it works”, GIF, wykres wyników). Napisz README w kolejności: okładka, jedno zdanie, odznaki (CI, pokrycie, wersja, licencja), GIF, „Jak to działa”, tabela wyników, szybki start w 3 poleceniach, architektura, link do case study na stronie portfolio i do demo. Na GitHubie: opis, tematy, obraz podglądu (`cover.png`), przypięcie repozytorium, notatki wydania v1.0.0 z tabelą metryk. Licencja MIT jest od przyrostu 1.1; sprawdź rok i nazwisko.
 - **Commity:**
   - `docs: add showcase images for readme`
   - `docs: rewrite readme as project showcase`
-  - `docs: add license`
 - **Gotowe, gdy:** link do repozytorium wklejony w komunikatorze pokazuje okładkę, obca osoba uruchamia demo z README bez pytań, a `git status` nie pokazuje nic z `docs/portfolio/`.
 
 ### 6.5 Publikacja (poza repozytorium)
