@@ -242,7 +242,7 @@ Wszystkie dane wejściowe pochodzą z publicznej bazy SEC EDGAR (sec.gov): jest 
 2. **Rozpoznanie sekcji (rozszerzenie).** W 10-K ważne sekcje mają stałe nagłówki: Item 1A (ryzyka), Item 7 (MD&A), Item 8 (sprawozdania). Zapisujemy sekcję w metadanych, żeby agent mógł filtrować.
 3. **Podział.** 900 znaków, zakładka 120 znaków, dzielenie po akapitach, potem zdaniach. Rozmiar to hiperparametr: testujemy 600, 900 i 1200 w ewaluacji, zawsze z zakładką 120. Sąsiednie fragmenty tej samej sekcji lub strony mają zakładkę co najmniej 120 znaków; samo `RecursiveCharacterTextSplitter` tego nie gwarantuje, więc zapewnia to chunker i sprawdza test.
 4. **Stabilne ID.** `chunk_id = sha256(company | doc_id | location | index)[:16]`, gdzie `location` to numer strony dla PDF albo `section:paragraph` dla HTML. To samo wejście daje to samo ID, więc ponowna ingestia nadpisuje (upsert), a nie dubluje.
-5. **Metadane fragmentu:** `chunk_id, company (znormalizowana), ticker, doc_id, doc_type, year, location, page, section, paragraph, source_label ("report.pdf, p. 23" dla PDF, "aapl_10-K_2025, Item 1A, para 14" dla HTML)`. `page` ma wartość tylko dla PDF, `paragraph` tylko dla HTML.
+5. **Metadane fragmentu:** `chunk_id, company (znormalizowana), ticker, doc_id, doc_type, year, period_end, location, page, section, paragraph, source_label ("report.pdf, p. 23" dla PDF, "aapl_10-K_2025, Item 1A, para 14" dla HTML)`. `page` ma wartość tylko dla PDF, `paragraph` tylko dla HTML. Dla HTML z EDGAR `year` pochodzi z `dei:DocumentFiscalYearFocus`, a `period_end` z `dei:DocumentPeriodEndDate`; dla wgranego PDF `year` pochodzi z formularza, a `period_end` może być puste.
 6. **Embedding i zapis.** Wsadowo po 128 fragmentów. Model embeddingów i jego wersja zapisane w metadanych kolekcji: zmiana modelu wymaga przebudowy indeksu.
 7. **Dane z EDGAR.** Fakty XBRL (przychody, zysk netto, dług, gotówka) zapisujemy jako tabelę w osobnym magazynie (SQLite lub JSON), a nie jako tekst do embeddingu. Liczby pobieramy dokładnie, nie przez podobieństwo.
 
@@ -337,9 +337,15 @@ Zasada: wszystko, co da się sprawdzić kodem, sprawdza kod. Prompt prosi model 
 
 ```python
 from typing import Literal
+from datetime import date
 from pydantic import BaseModel, Field
 
 Severity = Literal["High", "Medium", "Low"]
+
+class Period(BaseModel):
+    company: str
+    fiscal_year: int
+    period_end: date | None
 
 class Citation(BaseModel):
     chunk_id: str
@@ -358,6 +364,7 @@ class Report(BaseModel):
     risks: list[Finding]
     growth_opportunities: list[Finding]
     dropped_findings: int = 0    # ile usunął guard (dla przejrzystości)
+    periods: list[Period] = []   # wypełnia kod, nie model
     model: str
     prompt_version: str
 
@@ -365,6 +372,7 @@ class Answer(BaseModel):
     answer: str
     citations: list[Citation]
     insufficient_evidence: bool
+    periods: list[Period] = []   # wypełnia kod, nie model
 ```
 
 ### 8.2 Uzyskiwanie poprawnego JSON
@@ -381,6 +389,10 @@ Dla każdego ustalenia, po walidacji schematu:
 - `chunk_id` musi istnieć w `evidence` tego zapytania.
 - `quote` musi występować w tekście tego fragmentu (porównanie po normalizacji białych znaków; dopuszczalne podobieństwo ≥ 0,9 przez `rapidfuzz`).
 - Każda liczba w `explanation` musi występować w cytowanym fragmencie lub w wyniku `get_financial_table` (warstwy faktów), w tym wartości wyliczone przez kod i oznaczone `derived: true`. Liczb policzonych przez model guard nie akceptuje.
+
+Rok obrotowy i data końca okresu z metadanych (`year`, `period_end`) są dozwolonymi liczbami, nawet gdy nie ma ich w cytowanym fragmencie.
+
+**Linia z okresami (dopisuje kod, nie model):** gdy odpowiedź porównuje spółki lub lata, kod wypełnia pole `periods` na podstawie metadanych cytowanych fragmentów i faktów, a interfejs pokazuje je w linii pod odpowiedzią, np. „Periods: Walmart FY2026, ended 2026-01-31; Costco FY2026, ended 2026-08-30”. Pole nie należy do schematu, który wypełnia model. Dotyczy `Answer`, `Report` i porównań. Brak `period_end` jest pokazywany wprost („period end unknown”).
 
 Cytaty niespełniające warunków są usuwane. Ustalenie bez cytatów wypada, a licznik `dropped_findings` rośnie. Licznik trafia do metryk: jego wzrost po zmianie promptu to sygnał regresji.
 
@@ -422,10 +434,13 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
 {"id": "q017", "companies": ["apple"], "category": "numeric", "tags": [],
  "question": "...", "reference_answer": "...",
  "gold_evidence": [{"doc_id": "aapl_10-K_2025", "section": "Item 7", "quote": "..."}],
+ "periods": [{"company": "apple", "fiscal_year": 2025, "period_end": "2025-09-27"}],
  "answerable": true, "difficulty": "medium"}
 ```
 
 **Spółki i tagi:** `companies` to lista (porównania mają dwie spółki). Runner od etapu 3 wyszukuje dowody osobno dla każdej spółki i składa jedną odpowiedź; `/ask` nadal przyjmuje jeden ticker, a `/compare` powstaje w etapie 4. Pole `tags` jest opcjonalne. Pytania o zmiany rok do roku liczą się jako wieloetapowe i mają tag `yoy`; dla nich runner wyszukuje osobno w każdym z dwóch lat.
+
+**Okresy:** `periods` podaje rok obrotowy i datę końca okresu dla każdej spółki i roku, których dotyczy pytanie. W porównaniach i pytaniach `yoy` `reference_answer` wymienia te okresy po angielsku, np. „Walmart FY2026, ended 2026-01-31; Costco FY2026, ended 2026-08-30”. Test schematu sprawdza, że w porównaniach `periods` obejmuje każdą spółkę z `companies`.
 
 **Wzorcem jest dowód, nie fragment.** `gold_evidence` to dosłowne cytaty z raportu. Pole `gold_chunk_ids` nie jest wpisywane ręcznie: wylicza się je automatycznie dla danego indeksu jako fragmenty, które zawierają cytat (po normalizacji białych znaków). Dzięki temu zmiana chunkingu nie unieważnia oznaczeń. Dowód, którego nie zawiera żaden fragment, runner zgłasza jako błąd, a nie pomija (zabezpieczenie).
 
@@ -452,6 +467,8 @@ Pytania bez odpowiedzi mają pustą listę `gold_evidence`.
 | Agent | Kroki, wywołania narzędzi | Średnia i p95 na zapytanie |
 | Agent | Trafność wyboru narzędzia | Na 20 pytaniach z oznaczonym oczekiwanym narzędziem |
 | Operacyjne | Koszt USD, tokeny we/wy, czas p50/p95 | Z trace w Langfuse |
+
+**Kontekst sędziego:** Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, żeby okresy podane przez model nie były oceniane jako niepoparte.
 
 **Kalibracja sędziego:** zanim zaufasz LLM-sędziemu, oceń ręcznie 30 odpowiedzi i policz zgodność z sędzią. Poniżej 85% popraw prompt sędziego. Sędzia jest z innej rodziny modeli niż generator.
 

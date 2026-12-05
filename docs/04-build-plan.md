@@ -111,7 +111,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 2.1 Parser HTML — `feat/html-parser`
 
-- **Kroki:** `mini_10k.html` w fixtures; parser z rozpoznaniem sekcji Item, tabelami jako tekst i numerem akapitu.
+- **Kroki:** `mini_10k.html` w fixtures; parser z rozpoznaniem sekcji Item, tabelami jako tekst i numerem akapitu; rok obrotowy i koniec okresu z `dei:DocumentFiscalYearFocus` i `dei:DocumentPeriodEndDate`.
 - **Commity:**
   - `test(ingestion): add trimmed 10-K html fixture`
   - `feat(ingestion): parse 10-K html into item sections`
