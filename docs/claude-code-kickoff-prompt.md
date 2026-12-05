@@ -13,7 +13,7 @@ Zaczynamy budowę projektu FilingLens. Pracujemy w tym folderze.
 
 4. Potem zaczynamy od etapu 0 z planu budowy:
    - 0.1: zadaj mi pytania potrzebne do docs/analysis.md (użytkownik docelowy, 5 kluczowych pytań) i przygotuj plik z moich odpowiedzi.
-   - 0.2: zapytaj mnie o imię i e-mail do SEC_USER_AGENT, a potem pobierz z SEC EDGAR po dwa ostatnie raporty 10-K dla AAPL, WMT i JPM do data/raw/ (z nagłówkiem User-Agent, najwyżej kilka zapytań na sekundę) i przygotuj docs/data-sources.md.
+   - 0.2: zapytaj mnie o imię i e-mail do SEC_USER_AGENT, a potem pobierz z SEC EDGAR po dwa ostatnie raporty 10-K dla AAPL, WMT i COST do data/raw/ (z nagłówkiem User-Agent, najwyżej kilka zapytań na sekundę) i przygotuj docs/data-sources.md.
    - 0.3 i 0.4 zrobimy razem: pomóż mi przeczytać Item 1A i Item 7 jednego raportu i ułożyć 30 pytań, a potem przejdź ze mną przez API EDGAR.
    Repozytorium git jest już zainicjowane i zsynchronizowane z GitHubem (dokumentacja, AGENTS.md, CLAUDE.md, .gitignore, .gitattributes). Plik .gitignore wyklucza m.in. data/, .env i docs/portfolio/; uzupełniaj go, ale nie usuwaj tych wpisów. Commity etapu 0 rób na main, jak w planie, i wypychaj je.
 

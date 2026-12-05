@@ -18,13 +18,13 @@ W specyfikacji technicznej wszędzie, gdzie występował katalog `dd-copilot/`, 
 
 ## 2. Spółki startowe
 
-Trzy spółki z różnych branż, po dwa ostatnie raporty 10-K. Różne końce roku obrotowego to celowy test obsługi dat.
+Trzy spółki: jedna technologiczna i dwie bezpośrednio konkurujące w handlu detalicznym, po dwa ostatnie raporty 10-K. Różne końce roku obrotowego to celowy test obsługi dat.
 
 | Spółka | Ticker | CIK | Branża | Koniec roku obrotowego |
 | --- | --- | --- | --- | --- |
 | Apple Inc. | AAPL | 0000320193 | Technologia | koniec września |
 | Walmart Inc. | WMT | 0000104169 | Handel detaliczny | koniec stycznia |
-| JPMorgan Chase & Co. | JPM | 0000019617 | Bank | koniec grudnia |
+| Costco Wholesale Corp. | COST | 0000909832 | Handel detaliczny (kluby hurtowe) | niedziela najbliższa 31 sierpnia (rok 52/53-tygodniowy) |
 
 CIK sprawdź w `company_tickers.json` przed użyciem; w kodzie nigdy nie zapisuj CIK na sztywno, tylko pobieraj przez klienta EDGAR.
 
@@ -297,7 +297,7 @@ Raport due diligence pokrywa osiem stałych obszarów. Agent (węzeł `plan`) za
 | `liquidity_debt` | Gotówka, zadłużenie, zapadalność | Item 7 (Liquidity), noty o długu | "liquidity and capital resources", "debt maturities", "credit facility" | Gotówka, dług długoterminowy |
 | `regulatory_legal` | Regulacje, postępowania sądowe | Item 1A, Item 3 | "regulatory risk", "legal proceedings", "investigation" | — |
 | `competition_market` | Konkurencja, pozycja rynkowa | Item 1, Item 1A | "competition", "market share", "pricing pressure" | — |
-| `concentration` | Zależność od klientów, dostawców, krajów | Item 1A, noty | "single source suppliers", "customer concentration", "China" | — |
+| `concentration` | Zależność od klientów, dostawców, krajów; zakłócenia łańcucha dostaw i działalności | Item 1A, noty | "single source suppliers", "customer concentration", "China", "supply chain disruption, business interruption" | — |
 | `governance_controls` | Kontrola wewnętrzna, audytor, zmiany zarządu | Item 9A, raport biegłego | "material weakness", "internal control over financial reporting" | — |
 | `growth_opportunities` | Inwestycje, nowe rynki, plany | Item 1, Item 7 | "investments in", "new markets", "capital expenditures" | Nakłady inwestycyjne |
 
@@ -316,7 +316,11 @@ Spółki używają różnych znaczników dla tej samej wielkości. `get_financia
 | `long_term_debt` | `LongTermDebtNoncurrent`, `LongTermDebt` |
 | `capex` | `PaymentsToAcquirePropertyPlantAndEquipment` |
 
-Dla banków (JPM) część metryk nie ma sensu (np. marża brutto); narzędzie zwraca wtedy `ok: false` z wyjaśnieniem, a nie zero.
+**Wartości wyliczane:** zmianę procentową może policzyć wyłącznie kod w warstwie faktów, deterministycznie; wynik jest oznaczony jako wyliczony (`derived: true`) razem z wartościami źródłowymi. Model nigdy nie liczy. Odpowiedź o zmianie podaje obie wartości i kierunek, a procent tylko z tekstu źródłowego albo z wyniku narzędzia.
+
+**Dług:** terminy spłat bierzemy z cytowanego tekstu not, nie z XBRL. `LongTermDebtNoncurrent` pomija część bieżącą; mapowanie doprecyzujemy w przyroście 3.4b.
+
+Gdy spółka nie raportuje danej metryki, narzędzie zwraca `ok: false` z wyjaśnieniem, a nie zero.
 
 Fakty filtrujemy po `form == "10-K"` i `fp == "FY"`. To nie wystarcza: pola `fy` i `fp` opisują raport, w którym fakt się pojawił, a nie okres liczby, więc raport zawiera też lata porównawcze z tym samym `fy`. Okres rozpoznajemy po datach:
 

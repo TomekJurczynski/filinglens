@@ -14,7 +14,7 @@ Budujemy agentowy system RAG, który czyta raporty spółek (10-K, raporty roczn
 - Ewaluacja na 100 ręcznie oznaczonych pytaniach, tracing, koszt i czas na zapytanie.
 - API, prosty interfejs, testy, CI, obraz Docker.
 
-**Poza zakresem 1.0:** logowanie użytkowników i wielu klientów, porady inwestycyjne, dokumenty spoza języka angielskiego, analiza obrazów i wykresów w PDF.
+**Poza zakresem 1.0:** logowanie użytkowników i wielu klientów, porady inwestycyjne, dokumenty spoza języka angielskiego, analiza obrazów i wykresów w PDF, automatyczny raport zmian rok do roku. Pytanie o zmiany rok do roku zadane na żądanie jest w zakresie: system wyszukuje w obu latach i porównuje wyniki.
 
 **Słownik pojęć**
 
@@ -169,7 +169,7 @@ filinglens/
 │   │   ├── graph.py           # węzły i przejścia LangGraph
 │   │   └── report.py          # synteza raportu z zebranych dowodów
 │   ├── baseline/
-│   │   └── fixed_pipeline.py  # wersja bez agenta (6 stałych zapytań) do porównań
+│   │   └── fixed_pipeline.py  # wersja bez agenta (8 stałych zapytań) do porównań
 │   └── api/
 │       ├── main.py            # FastAPI app, middleware, obsługa błędów
 │       ├── routes/            # ingest.py, report.py, ask.py, health.py
@@ -230,7 +230,7 @@ Wszystkie dane wejściowe pochodzą z publicznej bazy SEC EDGAR (sec.gov): jest 
 1. Wejdź na sec.gov i otwórz wyszukiwarkę EDGAR, wpisz nazwę lub ticker spółki.
 2. Przefiltruj formularze po „10-K” i otwórz dwa ostatnie raporty.
 3. Zapisz główny dokument HTML (lub wydrukuj do PDF) jako `<spolka>_10-K_<rok>.html` w `data/`.
-4. Powtórz dla trzech spółek z różnych branż.
+4. Powtórz dla trzech spółek z rozdziału 2 specyfikacji startowej.
 
 **Formaty w ingestii:** system obsługuje dwa formaty wejściowe: HTML z EDGAR (domyślny, dokładniejszy, bo zachowuje strukturę sekcji i tabel) i PDF (dokumenty wgrywane przez użytkownika). W HTML zamiast numeru strony cytat wskazuje sekcję i numer akapitu, np. „aapl\_10-K\_2025, Item 1A, para 14”.
 
@@ -380,7 +380,7 @@ Dla każdego ustalenia, po walidacji schematu:
 
 - `chunk_id` musi istnieć w `evidence` tego zapytania.
 - `quote` musi występować w tekście tego fragmentu (porównanie po normalizacji białych znaków; dopuszczalne podobieństwo ≥ 0,9 przez `rapidfuzz`).
-- Każda liczba w `explanation` musi występować w cytowanym fragmencie lub w wyniku `get_financial_table`.
+- Każda liczba w `explanation` musi występować w cytowanym fragmencie lub w wyniku `get_financial_table` (warstwy faktów), w tym wartości wyliczone przez kod i oznaczone `derived: true`. Liczb policzonych przez model guard nie akceptuje.
 
 Cytaty niespełniające warunków są usuwane. Ustalenie bez cytatów wypada, a licznik `dropped_findings` rośnie. Licznik trafia do metryk: jego wzrost po zmianie promptu to sygnał regresji.
 
@@ -403,7 +403,7 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
 
 ### 9.1 Zbiór danych `qa_v1.jsonl`
 
-**Źródła:** 10-K trzech spółek z różnych branż (np. technologia, handel detaliczny, bank), dwa ostatnie lata. Różnorodność chroni przed dopasowaniem systemu do jednego dokumentu.
+**Źródła:** 10-K trzech spółek: Apple (technologia) oraz Walmart i Costco (konkurenci w handlu detalicznym), dwa ostatnie lata. Różne spółki chronią przed dopasowaniem systemu do jednego dokumentu, a para konkurentów daje sensowne porównania.
 
 **Podział 100 pytań:**
 
@@ -419,11 +419,13 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
 **Format rekordu:**
 
 ```json
-{"id": "q017", "company": "apple", "category": "numeric",
+{"id": "q017", "companies": ["apple"], "category": "numeric", "tags": [],
  "question": "...", "reference_answer": "...",
  "gold_evidence": [{"doc_id": "aapl_10-K_2025", "section": "Item 7", "quote": "..."}],
  "answerable": true, "difficulty": "medium"}
 ```
+
+**Spółki i tagi:** `companies` to lista (porównania mają dwie spółki). Runner od etapu 3 wyszukuje dowody osobno dla każdej spółki i składa jedną odpowiedź; `/ask` nadal przyjmuje jeden ticker, a `/compare` powstaje w etapie 4. Pole `tags` jest opcjonalne. Pytania o zmiany rok do roku liczą się jako wieloetapowe i mają tag `yoy`; dla nich runner wyszukuje osobno w każdym z dwóch lat.
 
 **Wzorcem jest dowód, nie fragment.** `gold_evidence` to dosłowne cytaty z raportu. Pole `gold_chunk_ids` nie jest wpisywane ręcznie: wylicza się je automatycznie dla danego indeksu jako fragmenty, które zawierają cytat (po normalizacji białych znaków). Dzięki temu zmiana chunkingu nie unieważnia oznaczeń. Dowód, którego nie zawiera żaden fragment, runner zgłasza jako błąd, a nie pomija (zabezpieczenie).
 
@@ -590,8 +592,8 @@ Zanim zrobisz merge własnego PR, przeczytaj diff na GitHubie jak recenzent. W P
 | --- | --- |
 | `0.1.0` | Ingestia PDF + wyszukiwanie wektorowe + Q&A z cytatami |
 | `0.2.0` | Hybryda, RRF, reranking, trzy poprawki jakościowe |
-| `0.3.0` | Schematy Pydantic, citation guard, raport, zbiór 100 pytań i pomiar bazowy |
-| `0.4.0` | Narzędzia + EDGAR, agent LangGraph, Langfuse |
+| `0.3.0` | Schematy Pydantic, citation guard, klient EDGAR i fakty XBRL, raport, zbiór 100 pytań i pomiar bazowy |
+| `0.4.0` | Narzędzia agenta, agent LangGraph, Langfuse |
 | `0.5.0` | Porównanie spółek, strumieniowanie, eval w CI |
 | `1.0.0` | Kryteria sukcesu spełnione, Docker, dokumentacja, demo online |
 
@@ -636,7 +638,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 ### Etap 0 · Analiza
 
 - [ ] Spisz użytkownika docelowego i 5 pytań, na które system ma odpowiadać najlepiej
-- [ ] Wybierz 3 spółki z różnych branż i pobierz po dwa ostatnie 10-K z sec.gov (instrukcja w rozdziale 6.0)
+- [ ] Weź 3 spółki z rozdziału 2 specyfikacji startowej i pobierz po dwa ostatnie 10-K z sec.gov (instrukcja w rozdziale 6.0)
 - [ ] Przeczytaj Item 1A i Item 7 jednego raportu, żeby zrozumieć dane
 - [ ] Napisz pierwsze 30 pytań z odpowiedziami wzorcowymi
 - [ ] Sprawdź API SEC EDGAR ręcznie (submissions, companyfacts) i zanotuj limity
@@ -657,17 +659,18 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Citation guard z testami jednostkowymi → tag `v0.2.0`
 - [ ] Endpointy FastAPI i prosty interfejs Streamlit
 
-### Etap 3 · Ewaluacja bazowa (v0.3)
+### Etap 3 · Ewaluacja bazowa (v0.3, tygodnie 4–5)
 
 - [ ] Dokończ 100 pytań z `gold_evidence`, odetnij 20 testowych
 - [ ] Metryki wyszukiwania, sędzia faithfulness i correctness, kalibracja na 30 ręcznych ocenach
-- [ ] Wersja bazowa z 6 stałymi zapytaniami w `baseline/` i generator raportu
+- [ ] Klient EDGAR z ogranicznikiem tempa i cache; fakty XBRL (przed wersją bazową)
+- [ ] Wersja bazowa z 8 stałymi zapytaniami w `baseline/` i generator raportu
 - [ ] Pomiar trzech trybów wyszukiwania i eksperyment z rozmiarem fragmentu
 - [ ] Wyniki w `docs/eval-history.md` → tag `v0.3.0`
 
-### Etap 4 · Agent (v0.4–v0.5)
+### Etap 4 · Agent (v0.4–v0.5, tydzień 6)
 
-- [ ] Klient EDGAR z ogranicznikiem tempa i cache; narzędzie `fetch_from_sec_edgar`
+- [ ] Narzędzie `fetch_from_sec_edgar`
 - [ ] Narzędzia `search_filings`, `get_financial_table`, `compare_companies` z testami
 - [ ] Graf LangGraph: plan → act → tools → reflect → synthesize → guard; limity kroków i kosztów
 - [ ] Testy agenta z `FakeLLM`; integracja Langfuse → tag `v0.4.0`
@@ -706,7 +709,7 @@ Największe ryzyko projektu to nie technologia, tylko zbudowanie agenta przed rz
 | Sędzia LLM jest pobłażliwy | Zawyżone metryki | Sędzia innej rodziny + kalibracja na 30 ręcznych ocenach |
 | Zmiany API lub cen dostawcy | Awaria lub wzrost kosztów | Warstwa LiteLLM, zapasowy model, koszt w każdym trace |
 | Tabele w PDF parsowane błędnie | Złe liczby | Liczby z XBRL przez `get_financial_table`, nie z tekstu PDF |
-| Dopasowanie do zbioru testowego | Wyniki nie przenoszą się na nowe spółki | 20 pytań odciętych od strojenia; 3 branże |
+| Dopasowanie do zbioru testowego | Wyniki nie przenoszą się na nowe spółki | 20 pytań odciętych od strojenia; 3 spółki z 2 branż |
 | Rozrost zakresu | Projekt się nie kończy | Lista „poza zakresem 1.0”; nowe pomysły do `docs/backlog.md` |
 
 **Znane ograniczenia 1.0:** tylko język angielski i spółki z USA (EDGAR); brak analizy wykresów i obrazów; Chroma w trybie plikowym nie nadaje się do wielu równoczesnych użytkowników; ocena wagi ryzyka jest opinią modelu.

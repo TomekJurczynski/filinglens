@@ -38,8 +38,8 @@ Raporty i ewaluacja są po angielsku, dlatego każde pytanie ma też wersję ang
 
 ### 4. Koncentracja geograficzna
 
-- **PL:** Która spółka, Apple czy Walmart, jest bardziej zależna od jednego kraju lub regionu w sprzedaży lub produkcji?
-- **EN:** Which company, Apple or Walmart, depends more on a single country or region for sales or production?
+- **PL:** Która spółka, Walmart czy Costco, jest bardziej zależna od jednego kraju lub regionu w sprzedaży?
+- **EN:** Which company, Walmart or Costco, depends more on a single country or region for sales?
 - **Typ:** porównanie spółek.
 - **Dlaczego ważne:** koncentracja geograficzna wpływa na wycenę i strukturę transakcji.
 

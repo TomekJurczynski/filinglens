@@ -17,8 +17,8 @@ Szczegóły techniczne są w `01-technical-spec.md`, a kontrakt API, prompty i k
 | 0 · Analiza | 0.1–0.4 | — | Tydzień 1 |
 | 1 · Projekt | 1.1–1.4 | — | Tydzień 1 |
 | 2 · Budowa RAG | 2.1–2.12 | v0.1.0, v0.2.0 | Tygodnie 2–3 |
-| 3 · Ewaluacja bazowa | 3.1–3.7 | v0.3.0 | Tydzień 4 |
-| 4 · Agent | 4.1–4.10 | v0.4.0, v0.5.0 | Tygodnie 5–6 |
+| 3 · Ewaluacja bazowa | 3.1–3.7 (w tym 3.4a, 3.4b) | v0.3.0 | Tygodnie 4–5 |
+| 4 · Agent | 4.3–4.10 | v0.4.0, v0.5.0 | Tydzień 6 |
 | 5 · Produkcja | 5.1–5.6 | v1.0.0 | Tygodnie 7–8 |
 | 6 · Portfolio | 6.1–6.5 | — | Tydzień 9 |
 
@@ -37,9 +37,9 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 0.2 Dane źródłowe
 
-- **Kroki:** pobierz po dwa ostatnie 10-K dla AAPL, WMT, JPM do `data/raw/` (folder poza Gitem). Zapisz listę plików z adresami URL w EDGAR.
+- **Kroki:** pobierz po dwa ostatnie 10-K dla AAPL, WMT, COST do `data/raw/` (folder poza Gitem). Zapisz listę plików z adresami URL w EDGAR.
 - **Commity:**
-  - `docs: list source filings for AAPL, WMT and JPM`
+  - `docs: list source filings for AAPL, WMT and COST`
 - **Gotowe, gdy:** 6 plików w `data/raw/` w konwencji nazw z dokumentu startowego; `docs/data-sources.md` z linkami.
 
 ### 0.3 Poznanie danych i szkic pytań
@@ -51,7 +51,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ### 0.4 Rozpoznanie API SEC
 
-- **Kroki:** wywołaj ręcznie `company_tickers.json`, `submissions` i `companyfacts` dla AAPL. Zanotuj strukturę odpowiedzi, limity i nazwy znaczników XBRL. Sprawdź w pobranych raportach JPM, czy Item 7 zawiera treść, czy tylko odsyła do innej części dokumentu, i zapisz wynik w `docs/edgar-notes.md`.
+- **Kroki:** wywołaj ręcznie `company_tickers.json`, `submissions` i `companyfacts` dla AAPL. Zanotuj strukturę odpowiedzi, limity i nazwy znaczników XBRL.
 - **Commity:**
   - `docs: add SEC EDGAR API notes`
 - **Gotowe, gdy:** `docs/edgar-notes.md` opisuje 3 endpointy z przykładami pól.
@@ -243,6 +243,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
   - `feat(evals): add hit@k, mrr, recall@k and precision@k`
   - `test(evals): verify retrieval metrics on known rankings`
   - `feat(evals): add eval runner with versioned json and markdown results`
+  - `feat(evals): retrieve per company and per year for comparison and yoy questions`
   - `chore: add make eval target`
 - **Gotowe, gdy:** `make eval` zapisuje wynik z hashem commita i wersjami modelu, promptu i zbioru.
 
@@ -254,13 +255,33 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
   - `eval(judges): calibrate judges on 30 manual ratings`
 - **Gotowe, gdy:** zgodność sędziego z ręcznymi ocenami ≥ 85%, zapisana w `docs/eval-history.md`.
 
+### 3.4a Klient EDGAR — `feat/edgar-client`
+
+- **Commity:**
+  - `test(edgar): add recorded edgar fixtures`
+  - `feat(edgar): resolve ticker to cik with local cache`
+  - `feat(edgar): list filings from submissions api`
+  - `feat(edgar): add rate limiter, user agent and disk cache`
+- **Gotowe, gdy:** testy z `respx` bez sieci; limit tempa sprawdzony testem.
+
+### 3.4b Fakty finansowe — `feat/financial-facts`
+
+- **Commity:**
+  - `feat(edgar): load company facts into sqlite store`
+  - `feat(edgar): map metrics to candidate xbrl tags`
+  - `feat(edgar): compute percentage change in code and mark it as derived`
+  - `test(edgar): pick latest filed fact and handle missing metrics`
+- **Gotowe, gdy:** przychody AAPL za dwa lata zgadzają się z raportem.
+
 ### 3.5 Wersja bazowa i raport — `feat/baseline-report`
 
 - **Commity:**
   - `feat(baseline): add fixed-query pipeline over eight analysis areas`
   - `feat(core): add report prompt v1`
+  - `feat(baseline): pass xbrl facts to report and question answering`
   - `feat(api): add report endpoint with citation guard`
   - `feat(ui): add report page grouped by severity`
+- **Fakty XBRL:** wersja bazowa dostaje je zarówno w raporcie, jak i w Q&A (nowy prompt `qa_v2` z blokiem `<facts>`): kod przekazuje wszystkie zmapowane metryki z ostatnich lat obrotowych, bez udziału modelu w ich wyborze.
 - **Gotowe, gdy:** `/report` dla AAPL zwraca raport, w którym każde ustalenie ma zweryfikowany cytat.
 
 ### 3.6 Porównanie wyników — `feat/eval-compare`
@@ -284,22 +305,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 
 ## Etap 4 · Agent
 
-### 4.1 Klient EDGAR — `feat/edgar-client`
-
-- **Commity:**
-  - `test(edgar): add recorded edgar fixtures`
-  - `feat(edgar): resolve ticker to cik with local cache`
-  - `feat(edgar): list filings from submissions api`
-  - `feat(edgar): add rate limiter, user agent and disk cache`
-- **Gotowe, gdy:** testy z `respx` bez sieci; limit tempa sprawdzony testem.
-
-### 4.2 Fakty finansowe — `feat/financial-facts`
-
-- **Commity:**
-  - `feat(edgar): load company facts into sqlite store`
-  - `feat(edgar): map metrics to candidate xbrl tags`
-  - `test(edgar): pick latest filed fact and handle missing metrics`
-- **Gotowe, gdy:** przychody AAPL za dwa lata zgadzają się z raportem.
+Przyrosty 4.1 i 4.2 (klient EDGAR i fakty finansowe) przeniesiono do etapu 3 jako 3.4a i 3.4b (ADR 0004). Numeracja etapu 4 zaczyna się od 4.3.
 
 ### 4.3 Narzędzia agenta — `feat/agent-tools`
 
@@ -349,7 +355,7 @@ Etap bez kodu aplikacji. Wynik trafia do repozytorium jako dokumentacja i szkic 
 - **Commity:**
   - `feat(api): add compare endpoint`
   - `feat(ui): add comparison page`
-- **Gotowe, gdy:** porównanie AAPL i WMT pod kątem ekspozycji na Chiny działa end to end.
+- **Gotowe, gdy:** porównanie WMT i COST pod kątem koncentracji geograficznej sprzedaży działa end to end.
 
 ### 4.9 Strumieniowanie postępu — `feat/report-streaming`
 
