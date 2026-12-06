@@ -1,6 +1,6 @@
 # FilingLens — plan budowy krok po kroku
 
-Plan dzieli projekt na 7 etapów i 48 przyrostów. Przyrost to jedna gałąź i jeden Pull Request, zwykle 1–3 dni pracy. Każdy przyrost ma sugerowane commity, warunek ukończenia i, na końcu wersji, tag.
+Plan dzieli projekt na 7 etapów i 48 przyrostów. Przyrost to jedna gałąź i jeden Pull Request. Każdy przyrost ma sugerowane commity, warunek ukończenia i, na końcu wersji, tag.
 
 Szczegóły techniczne są w `01-technical-spec.md`, a kontrakt API, prompty i konfiguracja w `03-getting-started.md`.
 
@@ -12,15 +12,17 @@ Szczegóły techniczne są w `01-technical-spec.md`, a kontrakt API, prompty i k
 - **Gotowe, gdy** to warunek, bez którego PR nie jest mergowany. Do tego zawsze obowiązuje definicja ukończenia z rozdziału 13 specyfikacji technicznej.
 - **Wydanie** na końcu każdej wersji: gałąź `chore/release-vX.Y.Z`, aktualizacja `CHANGELOG.md` i wersji w `pyproject.toml`, commit `chore(release): vX.Y.Z`, po merge'u tag `vX.Y.Z` na `main`.
 
-| Etap | Przyrosty | Wersja | Szacowany czas |
+| Etap | Przyrosty | Wersja | Dzień |
 | --- | --- | --- | --- |
-| 0 · Analiza | 0.1–0.4 | — | Tydzień 1 |
-| 1 · Projekt | 1.1–1.4 | — | Tydzień 1 |
-| 2 · Budowa RAG | 2.1–2.12 | v0.1.0, v0.2.0 | Tygodnie 2–3 |
-| 3 · Ewaluacja bazowa | 3.1–3.7 (w tym 3.4a, 3.4b) | v0.3.0 | Tygodnie 4–5 |
-| 4 · Agent | 4.3–4.10 | v0.4.0, v0.5.0 | Tydzień 6 |
-| 5 · Produkcja | 5.1–5.6 | v1.0.0 | Tygodnie 7–8 |
-| 6 · Portfolio | 6.1–6.5 | — | Tydzień 9 |
+| 0 · Analiza | 0.1–0.4 | — | Dzień 0 |
+| 1 · Projekt | 1.1–1.4 | — | Dzień 1 |
+| 2 · Budowa RAG | 2.1–2.12 | v0.1.0, v0.2.0 | Dzień 2 |
+| 3 · Ewaluacja bazowa | 3.1–3.7 (w tym 3.4a, 3.4b) | v0.3.0 | Dzień 3 |
+| 4 · Agent | 4.3–4.10 | v0.4.0, v0.5.0 | Dzień 4 |
+| 5 · Produkcja | 5.1–5.6 | v1.0.0 | Dzień 5 |
+| 6 · Portfolio | 6.1–6.5 | — | Dzień 6 |
+
+Harmonogram to jeden etap na dzień (dzień 0 = etap 0, dzień 1 = etap 1, …, dzień 6 = etap 6). Zasady przyrostów się nie zmieniają: kolejność, commity i zatrzymanie po każdym przyroście (PR i akceptacja) obowiązują tak samo. Najbardziej ryzykowne są dzień 3 (fakty XBRL, okresy obrotowe, ewaluacja bazowa) i dzień 5 (pełna ewaluacja i wdrożenie); mogą potrwać dłużej niż jeden dzień.
 
 ---
 

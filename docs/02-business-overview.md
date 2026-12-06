@@ -127,7 +127,7 @@ Zaufanie jest budowane mechanizmami, które da się sprawdzić, a nie obietnicą
 ![Roadmap](img/roadmap.png)
 
 
-Wersja 1.0 powstaje w około 8 tygodni przy minimalnych kosztach infrastruktury. Płatne są głównie wywołania modelu językowego.
+Wersja 1.0 powstaje w około 6 dni (etapy 0–5, po jednym na dzień) przy minimalnych kosztach infrastruktury. Płatne są głównie wywołania modelu językowego.
 
 **Koszty (założenia do potwierdzenia pomiarem)**
 

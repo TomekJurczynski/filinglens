@@ -648,13 +648,13 @@ Hooki instaluje `make install` (`pre-commit install --hook-type pre-commit --hoo
 
 ## 13. Plan etapów
 
-Projekt zajmuje około 8 tygodni przy 10–15 godzinach tygodniowo, plus tydzień na materiały do portfolio. Kluczowa kolejność: zbiór ewaluacyjny i pomiar wersji bez agenta powstają przed agentem, żeby dało się udowodnić, że agent coś poprawia.
+Projekt jest rozpisany na 7 dni: jeden etap na dzień (dzień 0 = etap 0, …, dzień 6 = etap 6). Najbardziej ryzykowne są dzień 3 (fakty XBRL, okresy obrotowe, ewaluacja bazowa) i dzień 5 (pełna ewaluacja i wdrożenie); mogą potrwać dłużej. Kluczowa kolejność: zbiór ewaluacyjny i pomiar wersji bez agenta powstają przed agentem, żeby dało się udowodnić, że agent coś poprawia.
 
 ![Roadmap](img/roadmap.png)
 
 Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie jest spełniony. Rozpis każdego etapu na przyrosty z gałęziami i sugerowanymi commitami jest w `04-build-plan.md`.
 
-### Etap 0 · Analiza
+### Etap 0 · Analiza (dzień 0)
 
 - [ ] Spisz użytkownika docelowego i 5 pytań, na które system ma odpowiadać najlepiej
 - [ ] Weź 3 spółki z rozdziału 2 specyfikacji startowej i pobierz po dwa ostatnie 10-K z sec.gov (instrukcja w rozdziale 6.0)
@@ -662,14 +662,14 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Napisz pierwsze 30 pytań z odpowiedziami wzorcowymi
 - [ ] Sprawdź API SEC EDGAR ręcznie (submissions, companyfacts) i zanotuj limity
 
-### Etap 1 · Projekt
+### Etap 1 · Projekt (dzień 1)
 
 - [ ] Załóż repozytorium według struktury z rozdziału 5, uv, ruff, mypy, pre-commit
 - [ ] Zdefiniuj schematy z rozdziału 8.1 i interfejsy `VectorStore`, `Retriever`, `LLMClient`
 - [ ] Napisz ADR 0001 (LangGraph), 0002 (Chroma lokalnie, Qdrant docelowo), 0003 (Langfuse)
 - [ ] Skonfiguruj `ci.yml` i ochronę gałęzi `main`
 
-### Etap 2 · Budowa RAG (v0.1–v0.2)
+### Etap 2 · Budowa RAG (v0.1–v0.2, dzień 2)
 
 - [ ] Parser HTML z EDGAR (sekcje, tabele) i parser PDF z numerami stron + testy na małych plikach obu typów
 - [ ] Chunker ze stabilnymi `chunk_id`, ingestia do Chromy
@@ -678,7 +678,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Citation guard z testami jednostkowymi → tag `v0.2.0`
 - [ ] Endpointy FastAPI i prosty interfejs Streamlit
 
-### Etap 3 · Ewaluacja bazowa (v0.3, tygodnie 4–5)
+### Etap 3 · Ewaluacja bazowa (v0.3, dzień 3)
 
 - [ ] Dokończ 100 pytań z `gold_evidence`, odetnij 20 testowych
 - [ ] Metryki wyszukiwania, sędzia faithfulness i correctness, kalibracja na 30 ręcznych ocenach
@@ -687,7 +687,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Pomiar trzech trybów wyszukiwania i eksperyment z rozmiarem fragmentu
 - [ ] Wyniki w `docs/eval-history.md` → tag `v0.3.0`
 
-### Etap 4 · Agent (v0.4–v0.5, tydzień 6)
+### Etap 4 · Agent (v0.4–v0.5, dzień 4)
 
 - [ ] Narzędzie `fetch_from_sec_edgar`
 - [ ] Narzędzia `search_filings`, `get_financial_table`, `compare_companies` z testami
@@ -696,7 +696,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Ewaluacja agent vs baseline vs drugi model; decyzja zapisana w ADR
 - [ ] Porównanie spółek, strumieniowanie postępu, `eval.yml` w CI → tag `v0.5.0`
 
-### Etap 5 · Produkcja i wdrożenie (v1.0)
+### Etap 5 · Produkcja i wdrożenie (v1.0, dzień 5)
 
 - [ ] Dockerfile wieloetapowy, `docker-compose.yml` z Langfuse, Makefile
 - [ ] Obsługa błędów, rate limiting, logi JSON, `/ready`
@@ -704,7 +704,7 @@ Każdy etap kończy się bramą: nie przechodzisz dalej, dopóki jej warunek nie
 - [ ] Pełny eval na 100 pytaniach, sprawdzenie kryteriów sukcesu z rozdziału 2
 - [ ] Demo online, README z architekturą i tabelą wyników, nagranie 2-minutowe → tag `v1.0.0`
 
-### Etap 6 · Portfolio (tydzień 9)
+### Etap 6 · Portfolio (dzień 6)
 
 - [ ] Materiały w `docs/portfolio/` (folder lokalny, wykluczony w `.gitignore`); do repozytorium trafia tylko README i obrazy w `docs/assets/`
 - [ ] Wykresy wyników z `evals/results/` (agent vs baseline, koszt, tryby wyszukiwania)
