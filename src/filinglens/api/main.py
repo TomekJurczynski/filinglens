@@ -1,0 +1,140 @@
+"""FastAPI application: health, readiness, companies and /ask."""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
+
+from filinglens import __version__
+from filinglens.api.deps import Deps
+from filinglens.api.errors import REQUEST_ID_HEADER, ApiError, install_error_handlers
+from filinglens.config import Settings, get_settings
+from filinglens.core.api_schemas import AskRequest, AskResponse, CompanyInfo
+from filinglens.core.qa import answer_question
+from filinglens.ingestion.manifest import Manifest
+from filinglens.logging import bind_request_id, clear_request_id, configure_logging, get_logger
+
+log = get_logger("api")
+
+
+def create_app(deps: Deps) -> FastAPI:
+    settings = deps.settings
+    app = FastAPI(title="FilingLens", version=__version__)
+    install_error_handlers(app)
+
+    @app.middleware("http")
+    async def request_id_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request_id = request.headers.get(REQUEST_ID_HEADER) or uuid.uuid4().hex[:12]
+        request.state.request_id = request_id
+        bind_request_id(request_id)
+        try:
+            response = await call_next(request)
+        finally:
+            clear_request_id()
+        response.headers[REQUEST_ID_HEADER] = request_id
+        return response
+
+    def ready_manifest() -> Manifest:
+        manifest = deps.manifest()
+        if manifest is None:
+            raise ApiError("not_ready", 503, "No index yet. Run `filinglens ingest`.")
+        problem = manifest.mismatch(
+            settings.embed_model,
+            settings.embed_model_revision,
+            settings.chunk_size,
+            settings.chunk_overlap,
+            settings.index_schema_version,
+        )
+        if problem:
+            raise ApiError("not_ready", 503, problem)
+        return manifest
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/ready")
+    def ready() -> dict[str, object]:
+        manifest = ready_manifest()
+        return {
+            "status": "ready",
+            "embed_model": manifest.embed_model,
+            "index_schema": manifest.index_schema_version,
+            "companies": len(manifest.companies),
+        }
+
+    @app.get("/companies")
+    def companies() -> list[CompanyInfo]:
+        manifest = ready_manifest()
+        store = deps.store(manifest)
+        return [
+            CompanyInfo(
+                ticker=entry.doc_ids[0].split("_")[0].upper() if entry.doc_ids else name.upper(),
+                name=name,
+                documents=entry.doc_ids,
+                chunks=store.count({"company": name}),
+                index_version=entry.index_version,
+            )
+            for name, entry in sorted(manifest.companies.items())
+        ]
+
+    def company_for_ticker(manifest: Manifest, ticker: str) -> str:
+        prefix = ticker.lower() + "_"
+        for name, entry in manifest.companies.items():
+            if any(doc.lower().startswith(prefix) for doc in entry.doc_ids):
+                return name
+        raise ApiError(
+            "company_not_found",
+            404,
+            f"No documents for '{ticker}'. Ingest a filing first or use /ingest/edgar.",
+        )
+
+    @app.post("/ask")
+    async def ask(body: AskRequest, request: Request, response: Response) -> AskResponse:
+        if body.use_agent:
+            raise ApiError("validation_error", 422, "use_agent: the agent is not available yet")
+        manifest = ready_manifest()
+        company = company_for_ticker(manifest, body.ticker)
+        if not settings.llm_model:
+            raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
+        retriever = deps.retriever(manifest)
+        llm = deps.llm
+        try:
+            answer, meta = await asyncio.wait_for(
+                run_in_threadpool(
+                    answer_question,
+                    body.question,
+                    company=company,
+                    retriever=retriever,
+                    llm=llm,
+                    mode=body.mode,
+                    min_relevance=settings.min_relevance_score,
+                    k=settings.top_k_final,
+                    request_id=request.state.request_id,
+                ),
+                timeout=settings.request_timeout_s,
+            )
+        except TimeoutError:
+            raise ApiError("timeout", 504, "The request took too long.") from None
+        response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
+        log.info(
+            "ask",
+            company=company,
+            mode=body.mode,
+            cost_usd=meta.cost_usd,
+            latency_ms=meta.latency_ms,
+        )
+        return AskResponse(answer=answer, meta=meta)
+
+    return app
+
+
+def build_app() -> FastAPI:
+    """Factory used by `make api` (uvicorn --factory)."""
+    settings: Settings = get_settings()
+    configure_logging(settings.log_level, json_output=settings.app_env != "local")
+    return create_app(Deps(settings))
