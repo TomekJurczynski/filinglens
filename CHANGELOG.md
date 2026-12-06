@@ -15,3 +15,4 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 - Chunker with a guaranteed 120 character overlap, stable chunk ids and paragraph-accurate citation labels.
 - Chroma vector store, embedding in batches, index manifest and the `filinglens ingest` command.
 - LiteLLM client with retries, fallback model, cost tracking and validated JSON output with one correction retry.
+- Vector Q&A with the qa_v1 prompt and a relevance threshold; FastAPI app with /health, /ready, /companies and /ask, unified error format and request ids.
