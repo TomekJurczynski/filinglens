@@ -228,6 +228,55 @@ def test_hybrid_modes_are_accepted(indexed: Settings, mode: str) -> None:
     assert response.json()["answer"]["citations"][0]["quote"] == quote
 
 
+def ask_with(indexed: Settings, raw_output: str) -> dict[str, object]:
+    response = client(indexed, FakeLLM([raw_output])).post(
+        "/ask",
+        json={
+            "ticker": "MINI",
+            "question": "Could cybersecurity incidents disrupt operations?",
+            "mode": "vector",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, object] = response.json()
+    return body
+
+
+def test_guard_replaces_an_answer_with_only_invented_citations(indexed: Settings) -> None:
+    body = ask_with(indexed, answer_json("0123456789abcdef", "Invented quote about nothing."))
+    assert body["answer"]["insufficient_evidence"] is True  # type: ignore[index]
+    assert body["answer"]["citations"] == []  # type: ignore[index]
+    assert body["meta"]["dropped_citations"] == 1  # type: ignore[index]
+
+
+def test_guard_drops_a_quote_that_is_not_in_the_chunk(indexed: Settings) -> None:
+    body = ask_with(indexed, answer_json(first_chunk_id(indexed), "A sentence the filing lacks."))
+    assert body["answer"]["insufficient_evidence"] is True  # type: ignore[index]
+    assert body["meta"]["dropped_citations"] == 1  # type: ignore[index]
+
+
+def test_guard_rejects_an_answer_with_a_number_that_is_not_in_the_source(
+    indexed: Settings,
+) -> None:
+    quote = "Cybersecurity incidents could disrupt operations."
+    raw = json.dumps(
+        {
+            "answer": "Cybersecurity incidents cost $48,213 million last year.",
+            "citations": [{"chunk_id": first_chunk_id(indexed), "quote": quote}],
+            "insufficient_evidence": False,
+        }
+    )
+    body = ask_with(indexed, raw)
+    assert body["answer"]["insufficient_evidence"] is True  # type: ignore[index]
+    assert body["meta"]["dropped_citations"] == 0  # type: ignore[index]
+
+
+def test_valid_answer_reports_zero_dropped_citations(indexed: Settings) -> None:
+    quote = "Cybersecurity incidents could disrupt operations."
+    body = ask_with(indexed, answer_json(first_chunk_id(indexed), quote))
+    assert body["meta"]["dropped_citations"] == 0  # type: ignore[index]
+
+
 def test_llm_provider_down_is_a_502(indexed: Settings) -> None:
     llm = FakeLLM([rate_limit()] * 3)
     response = client(indexed, llm).post(

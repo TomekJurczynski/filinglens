@@ -3,12 +3,16 @@
 import time
 from collections.abc import Sequence
 
+import structlog
 from pydantic import BaseModel, Field
 
 from filinglens.core.api_schemas import Mode, RunMeta
+from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, Message, Retriever
 from filinglens.core.prompts import render_prompt
 from filinglens.core.schemas import Answer, Chunk, Citation, Period, ScoredChunk
+
+log = structlog.get_logger()
 
 PROMPT_VERSION = "qa_v1"
 INSUFFICIENT = "The indexed filings do not contain enough evidence to answer this question."
@@ -73,6 +77,7 @@ def answer_question(
     hits = retrieval.chunks
     model = ""
     cost = 0.0
+    dropped = 0
     # The threshold is on the cosine of the best vector hit (not on a fused or reranked score),
     # so the LLM is not called for questions the index clearly cannot answer.
     if not hits or retrieval.best_vector_score < min_relevance:
@@ -83,23 +88,40 @@ def answer_question(
         )
         output, response = llm.complete_structured([Message(role="user", content=prompt)], QAOutput)
         model, cost = response.model, response.cost_usd
-        by_id = {h.chunk.chunk_id: h.chunk for h in hits}
-        cited = [(by_id[c.chunk_id], c.quote) for c in output.citations if c.chunk_id in by_id]
-        answer = Answer(
-            answer=output.answer,
-            citations=[
-                Citation(chunk_id=c.chunk_id, source_label=c.source_label, quote=q)
-                for c, q in cited
-            ],
-            insufficient_evidence=output.insufficient_evidence,
-            periods=periods_of([c for c, _ in cited]),
-        )
+        evidence = {h.chunk.chunk_id: h.chunk for h in hits}
+        result = verify_text(output.answer, output.citations, evidence)
+        dropped = len(result.dropped)
+        for item in result.dropped:
+            log.info("citation_dropped", chunk_id=item.chunk_id, reason=item.reason.value)
+        if result.unsupported_numbers:
+            log.info("answer_numbers_unsupported", numbers=result.unsupported_numbers)
+        cited = [evidence[c.chunk_id] for c in result.kept]
+        if output.insufficient_evidence:
+            # the model itself says it cannot answer: nothing to verify, show what it kept
+            answer = Answer(answer=output.answer, citations=[], insufficient_evidence=True)
+        elif result.ok:
+            answer = Answer(
+                answer=output.answer,
+                citations=[
+                    Citation(
+                        chunk_id=c.chunk_id,
+                        source_label=evidence[c.chunk_id].source_label,
+                        quote=c.quote,
+                    )
+                    for c in result.kept
+                ],
+                insufficient_evidence=False,
+                periods=periods_of(cited),
+            )
+        else:  # no valid citation, or a number nobody can source: the claim does not stand
+            answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
     meta = RunMeta(
         request_id=request_id,
         model=model,
         prompt_version=prompt_version,
         mode=mode,
         cost_usd=cost,
+        dropped_citations=dropped,
         latency_ms=int((time.perf_counter() - started) * 1000),
     )
     return answer, meta

@@ -50,6 +50,7 @@ class RunMeta(BaseModel):
     mode: Mode
     cost_usd: float
     latency_ms: int
+    dropped_citations: int = 0  # removed by the citation guard (a rise is a regression signal)
     steps: int | None = None  # only with the agent
     trace_url: str | None = None  # Langfuse link
 
