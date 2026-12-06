@@ -37,7 +37,9 @@ def get(url: str, user_agent: str) -> bytes:
     wait = MIN_INTERVAL - (time.monotonic() - _last_request)
     if wait > 0:
         time.sleep(wait)
-    request = urllib.request.Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "identity"})
+    request = urllib.request.Request(
+        url, headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}
+    )
     with urllib.request.urlopen(request, timeout=60) as response:
         body: bytes = response.read()
     _last_request = time.monotonic()

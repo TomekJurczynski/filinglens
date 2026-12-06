@@ -29,3 +29,10 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Coverage, logs, local databases
+coverage.xml
+.coverage.*
+*.log
+*.sqlite
+*.sqlite3

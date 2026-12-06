@@ -1,0 +1,24 @@
+.PHONY: install lint type test test-all api ui ingest eval eval-compare reindex up down
+
+PYTEST_FAST = -m "not e2e and not llm"
+
+install:
+	uv sync
+	uv run pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+
+type:
+	uv run mypy
+
+test:
+	uv run pytest $(PYTEST_FAST)
+
+test-all:
+	uv run pytest
+
+# Targets below are created in later increments (see docs/04-build-plan.md).
+api ui ingest eval eval-compare reindex up down:
+	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1
