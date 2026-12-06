@@ -14,6 +14,7 @@ class HashingEmbedder:
     storage and retrieval deterministically."""
 
     model_name = "fake/hashing-embedder"
+    revision = "test"
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         return [self._vector(t) for t in texts]

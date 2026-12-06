@@ -84,7 +84,7 @@ def test_known_tickers_map_to_company_names() -> None:
 
 
 def test_folder_ingestion_updates_the_manifest(raw: Path, store: ChromaVectorStore) -> None:
-    manifest = new_manifest("fake/model", SIZE, OVERLAP, 1)
+    manifest = new_manifest("fake/model", "rev1", SIZE, OVERLAP, 1)
     ingest_folder(raw, store=store, embedder=EMBEDDER, manifest=manifest, batch_size=8)
     assert manifest.companies["mini"].index_version == 1
     assert manifest.companies["mini"].doc_ids == ["mini_10-K_2026"]
@@ -94,7 +94,7 @@ def test_folder_ingestion_updates_the_manifest(raw: Path, store: ChromaVectorSto
 
 
 def test_manifest_roundtrip_and_mismatch_message(tmp_path: Path) -> None:
-    manifest = new_manifest("BAAI/bge-small-en-v1.5", 900, 120, 1)
+    manifest = new_manifest("BAAI/bge-small-en-v1.5", "abc123", 900, 120, 1)
     path = manifest_path(tmp_path)
     assert read_manifest(path) is None
     write_manifest(path, manifest)
@@ -102,9 +102,10 @@ def test_manifest_roundtrip_and_mismatch_message(tmp_path: Path) -> None:
     assert loaded == manifest
     assert loaded is not None
     assert loaded.collection == "filings__bge-small-en-v1-5__v1"
-    assert loaded.mismatch("BAAI/bge-small-en-v1.5", 900, 120, 1) is None
-    message = loaded.mismatch("other/model", 900, 120, 1)
+    assert loaded.mismatch("BAAI/bge-small-en-v1.5", "abc123", 900, 120, 1) is None
+    message = loaded.mismatch("other/model", "abc123", 900, 120, 1)
     assert message is not None and "make reindex" in message
+    assert loaded.mismatch("BAAI/bge-small-en-v1.5", "other-revision", 900, 120, 1)
     assert json.loads(path.read_text(encoding="utf-8"))["embed_model"] == "BAAI/bge-small-en-v1.5"
 
 
@@ -134,7 +135,9 @@ def test_cli_refuses_an_index_built_with_other_settings(
     monkeypatch.setenv("CHROMA_DIR", str(tmp_path / "data" / "index" / "chroma"))
     monkeypatch.setattr(cli, "SentenceTransformerEmbedder", lambda *_a, **_k: EMBEDDER)
     monkeypatch.chdir(tmp_path)
-    write_manifest(manifest_path(tmp_path / "data"), new_manifest("other/model", 900, 120, 1))
+    write_manifest(
+        manifest_path(tmp_path / "data"), new_manifest("other/model", "rev1", 900, 120, 1)
+    )
     result = CliRunner().invoke(cli.app, ["ingest", str(raw)])
     assert result.exit_code == 3
     assert "make reindex" in result.output
