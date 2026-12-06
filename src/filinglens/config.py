@@ -54,7 +54,15 @@ class Settings(BaseSettings):
     # Cosine of the best vector hit; below it the answer is insufficient_evidence without an LLM.
     # It applies to the best VECTOR hit only: a chunk found only by BM25 cannot rescue an answer.
     # Calibrated in stage 3 (bge-small gives about 0.63 even for unrelated questions).
-    min_relevance_score: float = Field(0.30, ge=0.0, le=1.0)
+    # Calibration (stage 3, retrieval signals only, scripts/calibrate_relevance.py), best vector
+    # cosine per question:
+    #   answerable (n=26)     0.707-0.820
+    #   unanswerable (n=7)    0.706-0.800   (on-topic, the fact is simply not in the filings)
+    #   off-topic (n=6)       0.475-0.563
+    # 0.63 sits in the gap between off-topic and on-topic. It cannot separate unanswerable
+    # on-topic questions from answerable ones: refusing those is the job of the prompt and the
+    # LLM (refusal accuracy), not of this threshold. Re-check when the full 100-question set runs.
+    min_relevance_score: float = Field(0.63, ge=0.0, le=1.0)
 
     # Stores
     data_dir: Path = Path("./data")

@@ -68,7 +68,7 @@ def answer_question(
     llm: LLMClient,
     mode: Mode = "vector",
     k: int = 6,
-    min_relevance: float = 0.30,
+    min_relevance: float = 0.63,
     request_id: str = "",
     prompt_version: str = PROMPT_VERSION,
 ) -> tuple[Answer, RunMeta]:
