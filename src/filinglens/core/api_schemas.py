@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from filinglens.core.schemas import Answer, Finding, Report
+from filinglens.core.schemas import Answer, Finding, Period, Report
 
 Mode = Literal["vector", "hybrid", "hybrid_rerank"]
 Form = Literal["10-K", "10-Q", "other"]
@@ -79,4 +79,7 @@ class CompareResponse(BaseModel):
     aspect: str
     per_company: dict[str, list[Finding]]
     summary: str
+    periods: list[Period] = Field(
+        default_factory=list
+    )  # filled by code, not by the model (ADR 0005)
     meta: RunMeta

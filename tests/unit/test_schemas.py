@@ -95,3 +95,21 @@ def test_api_request_limits() -> None:
     with pytest.raises(ValidationError):
         CompareRequest(tickers=["AAPL"], aspect="debt")
     assert AskRequest(ticker="AAPL", question="What are the risks?").mode == "hybrid_rerank"
+
+
+def test_compare_response_has_optional_periods_filled_by_code() -> None:
+    from filinglens.core.api_schemas import CompareResponse, RunMeta
+
+    meta = RunMeta(
+        request_id="r", model="m", prompt_version="p", mode="hybrid", cost_usd=0, latency_ms=1
+    )
+    response = CompareResponse(aspect="debt", per_company={}, summary="s", meta=meta)
+    assert response.periods == []
+    response = CompareResponse(
+        aspect="debt",
+        per_company={},
+        summary="s",
+        periods=[Period(company="walmart", fiscal_year=2026, period_end=date(2026, 1, 31))],
+        meta=meta,
+    )
+    assert response.periods[0].company == "walmart"
