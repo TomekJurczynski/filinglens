@@ -435,8 +435,10 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
  "question": "...", "reference_answer": "...",
  "gold_evidence": [{"doc_id": "aapl_10-K_2025", "section": "Item 7", "quote": "..."}],
  "periods": [{"company": "apple", "fiscal_year": 2025, "period_end": "2025-09-27"}],
- "answerable": true, "difficulty": "medium"}
+ "answerable": true, "difficulty": "medium", "author": "owner"}
 ```
+
+**Autor:** pole `author` (`"owner"` albo `"external"`) mówi, kto napisał rekord: właściciel projektu czy zewnętrzny recenzent merytoryczny. Pole jest opcjonalne, domyślnie `"owner"`. Pozwala policzyć wyniki osobno dla obu grup i zobaczyć, czy ocena nie zależy od tego, kto pisał pytania.
 
 **Spółki i tagi:** `companies` to lista (porównania mają dwie spółki). Runner od etapu 3 wyszukuje dowody osobno dla każdej spółki i składa jedną odpowiedź; `/ask` nadal przyjmuje jeden ticker, a `/compare` powstaje w etapie 4. Pole `tags` jest opcjonalne. Pytania o zmiany rok do roku liczą się jako wieloetapowe i mają tag `yoy`; dla nich runner wyszukuje osobno w każdym z dwóch lat.
 
@@ -468,7 +470,7 @@ Pytania bez odpowiedzi mają pustą listę `gold_evidence`.
 | Agent | Trafność wyboru narzędzia | Na 20 pytaniach z oznaczonym oczekiwanym narzędziem |
 | Operacyjne | Koszt USD, tokeny we/wy, czas p50/p95 | Z trace w Langfuse |
 
-**Kontekst sędziego:** Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, żeby okresy podane przez model nie były oceniane jako niepoparte.
+**Kontekst sędziego:** Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, oraz blok `<facts>` w tej samej postaci co w prompcie, żeby okresy i liczby z XBRL podane przez model nie były oceniane jako niepoparte.
 
 **Kalibracja sędziego:** zanim zaufasz LLM-sędziemu, oceń ręcznie 30 odpowiedzi i policz zgodność z sędzią. Poniżej 85% popraw prompt sędziego. Sędzia jest z innej rodziny modeli niż generator.
 

@@ -18,4 +18,4 @@ Lata obrotowe spółek kończą się w różnych miesiącach: Walmart FY2026 sko
 - Okresy są poprawne także wtedy, gdy model zignoruje instrukcję.
 - Sędzia faithfulness ocenia tekst modelu, a nie linię z kodu, której nie ma w kontekście dokumentów.
 - Dla wgranych PDF data końca okresu może być nieznana.
-- Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, żeby okresy podane przez model nie były oceniane jako niepoparte.
+- Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, oraz blok `<facts>` w tej samej postaci co w prompcie, żeby okresy i liczby z XBRL podane przez model nie były oceniane jako niepoparte.
