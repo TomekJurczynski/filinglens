@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from hypothesis import given
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from filinglens.core.schemas import Chunk, ScoredChunk
@@ -91,10 +91,13 @@ def test_k_must_be_positive() -> None:
         reciprocal_rank_fusion([ranking("a")], k=0)
 
 
-chunk_ids = st.lists(st.sampled_from(list("abcdefghij")), max_size=8)
-lists = st.lists(chunk_ids, max_size=4)
+# small inputs: the properties do not need big ones, and generation stays fast
+relaxed = settings(suppress_health_check=[HealthCheck.too_slow])
+chunk_ids = st.lists(st.sampled_from(list("abcdefgh")), max_size=6)
+lists = st.lists(chunk_ids, max_size=3)
 
 
+@relaxed
 @given(lists)
 def test_result_has_unique_ids_sorted_by_descending_score(raw: list[list[str]]) -> None:
     fused = reciprocal_rank_fusion([ranking(*r) for r in raw], K)
@@ -104,6 +107,7 @@ def test_result_has_unique_ids_sorted_by_descending_score(raw: list[list[str]]) 
     assert scores == sorted(scores, reverse=True)
 
 
+@relaxed
 @given(lists)
 def test_result_does_not_depend_on_the_order_of_the_lists(raw: list[list[str]]) -> None:
     forward = reciprocal_rank_fusion([ranking(*r) for r in raw], K)
@@ -113,6 +117,7 @@ def test_result_does_not_depend_on_the_order_of_the_lists(raw: list[list[str]]) 
     ]
 
 
+@relaxed
 @given(lists, chunk_ids)
 def test_adding_a_list_never_lowers_a_score(raw: list[list[str]], extra: list[str]) -> None:
     before = {
@@ -125,12 +130,14 @@ def test_adding_a_list_never_lowers_a_score(raw: list[list[str]], extra: list[st
     assert all(after[i] >= s for i, s in before.items())
 
 
+@relaxed
 @given(chunk_ids.filter(bool))
 def test_a_single_list_keeps_its_order(single: list[str]) -> None:
     expected = list(dict.fromkeys(single))  # first occurrence of each id
     assert ids(reciprocal_rank_fusion([ranking(*single)], K)) == expected
 
 
+@relaxed
 @given(chunk_ids.filter(bool), chunk_ids.filter(bool))
 def test_a_chunk_in_both_lists_beats_the_same_rank_in_only_one(a: list[str], b: list[str]) -> None:
     fused = {
