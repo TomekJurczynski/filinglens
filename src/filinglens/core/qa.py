@@ -69,12 +69,13 @@ def answer_question(
     prompt_version: str = PROMPT_VERSION,
 ) -> tuple[Answer, RunMeta]:
     started = time.perf_counter()
-    hits = retriever.retrieve(question, company=company, k=k, mode=mode)
+    retrieval = retriever.retrieve(question, company=company, k=k, mode=mode)
+    hits = retrieval.chunks
     model = ""
     cost = 0.0
-    # The threshold is on the cosine of the best vector hit, so the LLM is not called for
-    # questions the index clearly cannot answer.
-    if not hits or hits[0].score < min_relevance:
+    # The threshold is on the cosine of the best vector hit (not on a fused or reranked score),
+    # so the LLM is not called for questions the index clearly cannot answer.
+    if not hits or retrieval.best_vector_score < min_relevance:
         answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
     else:
         prompt = render_prompt(

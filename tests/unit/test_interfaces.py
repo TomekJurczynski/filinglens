@@ -1,7 +1,15 @@
 from collections.abc import Sequence
 
 from filinglens.core.api_schemas import Mode
-from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retriever, T, VectorStore
+from filinglens.core.interfaces import (
+    LLMClient,
+    LLMResponse,
+    Message,
+    Retrieval,
+    Retriever,
+    T,
+    VectorStore,
+)
 from filinglens.core.schemas import Chunk, ScoredChunk
 
 
@@ -30,8 +38,8 @@ class EmptyRetriever:
         mode: Mode = "hybrid_rerank",
         section: str | None = None,
         year: int | None = None,
-    ) -> list[ScoredChunk]:
-        return []
+    ) -> Retrieval:
+        return Retrieval([], 0.0)
 
 
 class EchoLLM:
