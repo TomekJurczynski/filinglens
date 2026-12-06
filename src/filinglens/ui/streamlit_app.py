@@ -120,10 +120,22 @@ def questions_tab(client: ApiClient) -> None:
             return
         st.session_state["last_answer"] = result
     if "last_answer" in st.session_state:
-        show_answer(st.session_state["last_answer"])
+        show_answer(client, st.session_state["last_answer"])
 
 
-def show_answer(result: Any) -> None:
+def full_excerpt(client: ApiClient, chunk_id: str) -> None:
+    """A button inside the citation that loads the whole chunk (GET /chunks/{id})."""
+    key = f"chunk_{chunk_id}"
+    if st.button("Show full excerpt", key=f"btn_{chunk_id}"):
+        try:
+            st.session_state[key] = client.chunk(chunk_id)["text"]
+        except ApiProblem as problem:
+            show_problem(problem)
+    if key in st.session_state:
+        st.text(st.session_state[key])
+
+
+def show_answer(client: ApiClient, result: Any) -> None:
     answer, meta = result.body["answer"], result.body["meta"]
     if answer["insufficient_evidence"]:
         st.warning(f"**{INSUFFICIENT_TITLE}.** {answer['answer']}")
@@ -136,6 +148,7 @@ def show_answer(result: Any) -> None:
         with st.expander(f"[{i}] {citation['source_label']}"):
             st.markdown(f"> {citation['quote']}")
             st.caption(f"chunk {citation['chunk_id']}")
+            full_excerpt(client, citation["chunk_id"])
     st.caption(run_line(meta, result.cost_usd))
 
 

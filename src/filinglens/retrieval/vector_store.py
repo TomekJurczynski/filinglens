@@ -84,6 +84,11 @@ class ChromaVectorStore:
             return int(self._collection.count())
         return len(self._collection.get(where=where, include=[])["ids"])
 
+    def get(self, chunk_id: str) -> Chunk | None:
+        got = self._collection.get(ids=[chunk_id], include=["documents", "metadatas"])
+        documents, metadatas = got["documents"] or [], got["metadatas"] or []
+        return _to_chunk(documents[0], metadatas[0]) if documents else None
+
     def chunks_of(self, filters: Filters) -> list[Chunk]:
         """All chunks matching the filters (used by BM25 and by tests)."""
         got = self._collection.get(where=_where(filters), include=["documents", "metadatas"])

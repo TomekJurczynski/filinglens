@@ -14,6 +14,7 @@ from filinglens.api.ingest import install_ingest_routes
 from filinglens.config import Settings, get_settings
 from filinglens.core.api_schemas import AskRequest, AskResponse, CompanyInfo
 from filinglens.core.qa import answer_question
+from filinglens.core.schemas import Chunk
 from filinglens.ingestion.manifest import Manifest
 from filinglens.logging import bind_request_id, clear_request_id, configure_logging, get_logger
 
@@ -83,6 +84,14 @@ def create_app(deps: Deps) -> FastAPI:
             )
             for name, entry in sorted(manifest.companies.items())
         ]
+
+    @app.get("/chunks/{chunk_id}")
+    def chunk(chunk_id: str) -> Chunk:
+        """The full chunk behind a citation (text and metadata)."""
+        found = deps.store(ready_manifest()).get(chunk_id)
+        if found is None:
+            raise ApiError("chunk_not_found", 404, f"No chunk '{chunk_id}' in the index.")
+        return found
 
     def company_for_ticker(manifest: Manifest, ticker: str) -> str:
         prefix = ticker.lower() + "_"

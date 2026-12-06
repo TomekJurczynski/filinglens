@@ -131,7 +131,9 @@ ANTHROPIC_API_KEY=
 
 # --- Embeddingi i reranker ---
 EMBED_MODEL=BAAI/bge-small-en-v1.5
+EMBED_MODEL_REVISION=5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
 RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
+RERANK_MODEL_REVISION=233902d25c440f23af6f7d6e94d2946bac0bee0a
 HF_HOME=D:\hf-cache
 EMBED_BATCH_SIZE=128
 
@@ -201,6 +203,7 @@ Wszystkie odpowiedzi mają nagłówki `X-Request-ID` i (dla wywołań LLM) `X-Co
 | `GET /companies` | 0.1 | — | Lista `CompanyInfo` | 200 |
 | `POST /ingest` | 0.1 | multipart: `file`, `ticker`, `form`, `fiscal_year` | `{"job_id": "...", "status": "queued"}` | 202, 400, 413, 415 |
 | `GET /ingest/{job_id}` | 0.1 | — | `IngestJob` | 200, 404 |
+| `GET /chunks/{chunk_id}` | 0.2 | — | `Chunk` (pełny tekst i metadane fragmentu z cytatu) | 200, 404 |
 | `POST /ask` | 0.1 | `AskRequest` | `AskResponse` | 200, 404, 422, 429, 502 |
 | `POST /report` | 0.3 | `ReportRequest` | `ReportResponse` | 200, 404, 429, 502, 504 |
 | `POST /ingest/edgar` | 0.4 | `{"ticker": "AAPL", "form": "10-K", "fiscal_year": 2025}` | `{"job_id": "...", "status": "queued"}` | 202, 404, 502 |
@@ -242,6 +245,7 @@ class RunMeta(BaseModel):
     mode: Mode
     cost_usd: float
     latency_ms: int
+    dropped_citations: int = 0     # ile cytatów usunął citation guard
     steps: int | None = None       # tylko z agentem
     trace_url: str | None = None   # link do Langfuse
 
@@ -275,7 +279,10 @@ class CompareResponse(BaseModel):
 | --- | --- | --- |
 | `unsupported_media_type` | 415 | Plik inny niż HTML lub PDF |
 | `file_too_large` | 413 | Ponad `MAX_UPLOAD_MB` lub `MAX_PDF_PAGES` |
+| `bad_request` | 400 | Pusty plik, zły PDF, HTML nie w UTF-8 albo zły ticker |
 | `company_not_found` | 404 | Brak dokumentów dla tickera |
+| `job_not_found` | 404 | Brak zadania ingestii o tym `job_id` |
+| `chunk_not_found` | 404 | Brak fragmentu o tym `chunk_id` |
 | `edgar_not_found` | 404 | EDGAR nie ma raportu dla tickera, formularza i roku |
 | `validation_error` | 422 | Złe dane wejściowe |
 | `rate_limited` | 429 | Przekroczony `RATE_LIMIT` |

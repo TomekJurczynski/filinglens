@@ -58,7 +58,7 @@ async def _read_limited(upload: UploadFile, limit_bytes: int) -> bytes:
         data.extend(chunk)
         if len(data) > limit_bytes:
             raise ApiError(
-                "payload_too_large", 413, f"The file is larger than {limit_bytes // 2**20} MB."
+                "file_too_large", 413, f"The file is larger than {limit_bytes // 2**20} MB."
             )
     return bytes(data)
 

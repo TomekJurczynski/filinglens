@@ -19,6 +19,9 @@ class MemoryStore:
     def query(self, embedding: Sequence[float], k: int, filters=None) -> list[ScoredChunk]:  # type: ignore[no-untyped-def]
         return []
 
+    def get(self, chunk_id: str) -> Chunk | None:
+        return None
+
     def chunks_of(self, filters) -> list[Chunk]:  # type: ignore[no-untyped-def]
         return []
 
