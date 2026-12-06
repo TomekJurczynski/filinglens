@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     top_k_final: int = Field(6, gt=0)
     rrf_k: int = Field(60, gt=0)
     # Cosine of the best vector hit; below it the answer is insufficient_evidence without an LLM.
+    # It applies to the best VECTOR hit only: a chunk found only by BM25 cannot rescue an answer.
+    # Calibrated in stage 3 (bge-small gives about 0.63 even for unrelated questions).
     min_relevance_score: float = Field(0.30, ge=0.0, le=1.0)
 
     # Stores

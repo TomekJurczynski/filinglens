@@ -10,7 +10,8 @@ from filinglens.core.interfaces import LLMClient, Retriever, VectorStore
 from filinglens.core.llm import LiteLLMClient
 from filinglens.ingestion.embeddings import Embedder, SentenceTransformerEmbedder
 from filinglens.ingestion.manifest import Manifest, manifest_path, read_manifest
-from filinglens.retrieval.retriever import VectorRetriever
+from filinglens.retrieval.bm25_index import Bm25Provider
+from filinglens.retrieval.retriever import HybridRetriever
 from filinglens.retrieval.vector_store import ChromaVectorStore
 
 
@@ -46,7 +47,19 @@ class Deps:
         return self._cache["store"]  # type: ignore[return-value]
 
     def retriever(self, manifest: Manifest) -> Retriever:
-        return VectorRetriever(self.store(manifest), self.embedder)
+        store = self.store(manifest)
+        if "bm25" not in self._cache:
+            self._cache["bm25"] = Bm25Provider(store)
+        s = self.settings
+        return HybridRetriever(
+            store,
+            self.embedder,
+            self._cache["bm25"],  # type: ignore[arg-type]
+            {name: entry.index_version for name, entry in manifest.companies.items()},
+            rrf_k=s.rrf_k,
+            top_k_vector=s.top_k_vector,
+            top_k_bm25=s.top_k_bm25,
+        )
 
     @cached_property
     def llm(self) -> LLMClient:

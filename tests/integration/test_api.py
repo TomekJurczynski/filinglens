@@ -192,7 +192,7 @@ def test_citation_to_an_unknown_chunk_is_not_returned(indexed: Settings) -> None
             "validation_error",
         ),
         (
-            {"ticker": "MINI", "question": "What are the risks?", "mode": "hybrid"},
+            {"ticker": "MINI", "question": "What are the risks?", "mode": "hybrid_rerank"},
             422,
             "validation_error",
         ),
@@ -209,6 +209,22 @@ def test_error_codes(indexed: Settings, payload: dict[str, object], status: int,
     error = response.json()["error"]
     assert error["code"] == code
     assert error["request_id"] == response.headers["X-Request-ID"]
+
+
+def test_hybrid_mode_is_accepted(indexed: Settings) -> None:
+    quote = "Cybersecurity incidents could disrupt operations."
+    llm = FakeLLM([answer_json(first_chunk_id(indexed), quote)])
+    response = client(indexed, llm).post(
+        "/ask",
+        json={
+            "ticker": "MINI",
+            "question": "Could cybersecurity incidents disrupt operations?",
+            "mode": "hybrid",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["meta"]["mode"] == "hybrid"
+    assert response.json()["answer"]["citations"][0]["quote"] == quote
 
 
 def test_llm_provider_down_is_a_502(indexed: Settings) -> None:

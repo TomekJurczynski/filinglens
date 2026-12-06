@@ -1,6 +1,7 @@
 """Protocols that decouple the pipeline from concrete stores and LLM providers."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
@@ -36,6 +37,19 @@ class VectorStore(Protocol):
     def count(self, filters: Filters | None = None) -> int: ...
 
 
+@dataclass(frozen=True)
+class Retrieval:
+    """What a retriever returns: the evidence and the cosine of the best vector hit.
+
+    `best_vector_score` is kept apart from `chunks` because a fused or reranked score is not a
+    cosine similarity: the "is there anything relevant at all" threshold must look at the
+    cosine of the best vector hit, whatever order the final chunks end up in.
+    """
+
+    chunks: list[ScoredChunk]
+    best_vector_score: float  # 0.0 when the vector search found nothing
+
+
 @runtime_checkable
 class Retriever(Protocol):
     """Finds evidence for a query in one of the retrieval modes."""
@@ -49,7 +63,7 @@ class Retriever(Protocol):
         mode: Mode = "hybrid_rerank",
         section: str | None = None,
         year: int | None = None,
-    ) -> list[ScoredChunk]: ...
+    ) -> Retrieval: ...
 
 
 class Message(BaseModel):
