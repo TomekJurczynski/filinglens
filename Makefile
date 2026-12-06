@@ -25,6 +25,10 @@ api:
 ui:
 	uv run streamlit run src/filinglens/ui/streamlit_app.py
 
+# Retrieval metrics of the three search modes on the dev split (no LLM, no network).
+eval:
+	uv run filinglens eval-retrieval
+
 # Targets below are created in later increments (see docs/04-build-plan.md).
-ingest eval eval-compare reindex up down:
+ingest eval-compare reindex up down:
 	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1
