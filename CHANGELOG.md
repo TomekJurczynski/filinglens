@@ -4,6 +4,10 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- `MIN_RELEVANCE_SCORE` is 0.63 (calibrated on the best vector cosine; see the comment in `config.py`).
+
 ### Added
 
 - Evaluation dataset schema and loader (`QARecord`, `filinglens check-dataset`), gold chunk resolution from quotes, and the `filinglens label` helper that finds candidate chunks and records verbatim quotes as gold evidence.

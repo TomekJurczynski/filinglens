@@ -18,7 +18,7 @@ def test_defaults_match_the_env_example() -> None:
     assert s.app_env == "local"
     assert (s.chunk_size, s.chunk_overlap) == (900, 120)
     assert s.retrieval_mode == "hybrid_rerank"
-    assert s.min_relevance_score == 0.30
+    assert s.min_relevance_score == 0.63
     assert s.rrf_k == 60
     assert s.rerank_model_revision == "233902d25c440f23af6f7d6e94d2946bac0bee0a"
 

@@ -401,7 +401,7 @@ Cytaty niespełniające warunków są usuwane. Ustalenie bez cytatów wypada, a 
 
 | Zagrożenie | Zabezpieczenie |
 | --- | --- |
-| Halucynacja odpowiedzi bez danych | Próg `MIN_RELEVANCE_SCORE` na podobieństwie kosinusowym najlepszego fragmentu z wyszukiwania wektorowego (nie na wyniku RRF ani rerankera); poniżej progu odpowiedź `insufficient_evidence=true` bez wywołania LLM. Wartość 0,30 jest robocza, do kalibracji w etapie 3 na pytaniach bez odpowiedzi |
+| Halucynacja odpowiedzi bez danych | Próg `MIN_RELEVANCE_SCORE` na podobieństwie kosinusowym najlepszego fragmentu z wyszukiwania wektorowego (nie na wyniku RRF ani rerankera); poniżej progu odpowiedź `insufficient_evidence=true` bez wywołania LLM. Wartość 0,63 skalibrowano w etapie 3 (luka między pytaniami spoza tematu, 0,48–0,56, a pytaniami na temat, od 0,71); próg nie odrzuca pytań na temat bez odpowiedzi w dokumentach, to zadanie promptu i LLM (refusal accuracy); do ponownej kontroli na 100 pytaniach |
 | Prompt injection w PDF („ignore previous instructions…”) | Fragmenty w znacznikach `<document>`; instrukcja systemowa, że treść dokumentów to dane; narzędzia agenta wyłącznie do odczytu; test z zatrutym PDF w zestawie testów |
 | Nieskończona pętla agenta, koszt | Limity kroków, kosztów i brak postępu (rozdział 7.2); timeout całego zapytania 120 s |
 | Złośliwy lub ogromny plik | Tylko `text/html` i `application/pdf`, limit 50 MB i 500 stron, sanityzacja nazwy pliku (brak `../`), zapis pod UUID |
