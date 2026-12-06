@@ -22,3 +22,7 @@ All 65 `gold_evidence` quotes were checked against `data/raw/*.html` (tags and `
 ### TODO: table-row quotes
 
 6 quotes are table rows written with `|` between cells (for example `Operating income | 29,825 | 29,348 | 27,012 |`): `q002`, `q003` (2), `q021`, `q023`, `q028`. Their format is intentionally left as is. Normalize them once the HTML parser (stage 1) defines the table text format. Details are in `docs/edgar-notes.md`.
+
+### `gold_chunk_ids`
+
+`gold_chunk_ids` are not stored in the dataset. For a given index they are computed as **all** chunks (of the same document and section) whose normalized text contains the quote. A quote can lie in the overlap of two neighbouring chunks, so there may be more than one. A retrieval hit means that **any** of them is retrieved; Recall@k counts a gold evidence entry as found once at least one of its chunks is in the top k. The chunker guarantees that every quote of up to 120 characters from one section is whole inside at least one chunk (checked for 600, 900 and 1200 characters in `tests/integration/test_gold_evidence_local.py`).

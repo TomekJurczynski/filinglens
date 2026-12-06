@@ -81,3 +81,10 @@ Obserwacje z sześciu raportów z [data-sources.md](data-sources.md), do wykorzy
 ## Format tabel (ustalony w 2.1)
 
 Parser zapisuje tabelę jako jeden akapit, w którym każdy wiersz to niepuste komórki, a po każdej komórce stoi ` |`, np. `Operating income | $ | 29,825 | $ | 29,348 |`. Komórki ze znakiem `$` lub `%` zostają osobno, tak jak w raporcie, a puste komórki są pomijane. Dzięki temu 6 cytatów-wierszy z `qa_draft.jsonl` (q002, q003 ×2, q021, q023, q028) pasuje do wyjścia parsera bez zmian, a test lokalny `tests/integration/test_gold_evidence_local.py` sprawdza wszystkie 65 cytatów na prawdziwych plikach.
+
+## Chunking experiments for stage 3
+
+Hipotezy do sprawdzenia w ewaluacji, nie zaimplementowane w 2.3:
+
+- **Nagłówek tabeli w podzielonych tabelach:** gdy tabela nie mieści się w jednym fragmencie, powtórzyć wiersz nagłówka (lata, jednostki) na początku każdego kolejnego fragmentu.
+- **Prefiks fragmentu przed embeddingiem:** dopisać na początku tekstu do embeddingu „spółka, dokument, sekcja” (np. „walmart, wmt_10-K_2026, Item 1A”); tekst w indeksie i cytat zostają bez prefiksu.
