@@ -1,7 +1,4 @@
-"""Retrievers: vector search, and hybrid search (vector + BM25 fused with RRF).
-
-The reranker (`hybrid_rerank`) arrives in increment 2.9.
-"""
+"""Retrievers: vector search, hybrid search (vector + BM25 fused with RRF) and reranked hybrid."""
 
 from collections.abc import Mapping
 
@@ -11,6 +8,7 @@ from filinglens.core.schemas import Chunk
 from filinglens.ingestion.embeddings import Embedder
 from filinglens.retrieval.bm25_index import Bm25Provider
 from filinglens.retrieval.fusion import reciprocal_rank_fusion
+from filinglens.retrieval.reranker import Reranker, rerank
 
 
 class ModeNotAvailableError(NotImplementedError):
@@ -59,9 +57,10 @@ class VectorRetriever:
 class HybridRetriever(VectorRetriever):
     """Vector search and BM25 over the same company, merged by Reciprocal Rank Fusion.
 
-    Modes: "vector" (as VectorRetriever) and "hybrid". `best_vector_score` is always the cosine
-    of the best vector hit, so a chunk found only by BM25 can never lift an answer above the
-    relevance threshold.
+    Modes: "vector" (as VectorRetriever), "hybrid" (RRF) and "hybrid_rerank" (the best
+    `rerank_candidates` after RRF are reordered by the cross-encoder, then cut to `k`).
+    `best_vector_score` is always the cosine of the best vector hit, so a chunk found only by
+    BM25 can never lift an answer above the relevance threshold.
     """
 
     def __init__(
@@ -74,6 +73,8 @@ class HybridRetriever(VectorRetriever):
         rrf_k: int = 60,
         top_k_vector: int = 20,
         top_k_bm25: int = 20,
+        reranker: Reranker | None = None,
+        rerank_candidates: int = 15,
     ) -> None:
         super().__init__(store, embedder)
         self._bm25 = bm25
@@ -81,6 +82,8 @@ class HybridRetriever(VectorRetriever):
         self._rrf_k = rrf_k
         self._top_k_vector = top_k_vector
         self._top_k_bm25 = top_k_bm25
+        self._reranker = reranker
+        self._rerank_candidates = rerank_candidates
 
     def retrieve(
         self,
@@ -94,14 +97,17 @@ class HybridRetriever(VectorRetriever):
     ) -> Retrieval:
         if mode == "vector":
             return self._search(query, company, k, section, year)
-        if mode != "hybrid":
-            raise ModeNotAvailableError(f"retrieval mode '{mode}' is not available yet")
+        if mode == "hybrid_rerank" and self._reranker is None:
+            raise ModeNotAvailableError("retrieval mode 'hybrid_rerank' needs a reranker")
         vector = self._search(query, company, self._top_k_vector, section, year)
         index = self._bm25.get(company, self._index_versions.get(company, 0))
         lexical = index.search(
             query, self._top_k_bm25, lambda c: _matches(c, section=section, year=year)
         )
         fused = reciprocal_rank_fusion([vector.chunks, lexical], self._rrf_k)
+        if mode == "hybrid_rerank" and self._reranker is not None:
+            candidates = fused[: max(self._rerank_candidates, k)]
+            return Retrieval(rerank(query, candidates, self._reranker, k), vector.best_vector_score)
         return Retrieval(fused[:k], vector.best_vector_score)
 
 

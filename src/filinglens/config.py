@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     # Commit hash of the model repository: the download is pinned, never "latest".
     embed_model_revision: str = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_model_revision: str = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
     hf_home: str = ""
     embed_batch_size: int = Field(128, gt=0)
 

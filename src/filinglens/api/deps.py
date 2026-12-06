@@ -11,6 +11,7 @@ from filinglens.core.llm import LiteLLMClient
 from filinglens.ingestion.embeddings import Embedder, SentenceTransformerEmbedder
 from filinglens.ingestion.manifest import Manifest, manifest_path, read_manifest
 from filinglens.retrieval.bm25_index import Bm25Provider
+from filinglens.retrieval.reranker import CrossEncoderReranker, Reranker
 from filinglens.retrieval.retriever import HybridRetriever
 from filinglens.retrieval.vector_store import ChromaVectorStore
 
@@ -23,6 +24,7 @@ class Deps:
     store_factory: Callable[[Manifest], VectorStore] | None = None
     embedder_factory: Callable[[], Embedder] | None = None
     llm_factory: Callable[[], LLMClient] | None = None
+    reranker_factory: Callable[[], Reranker] | None = None
     _cache: dict[str, object] = field(default_factory=dict)
 
     def manifest(self) -> Manifest | None:
@@ -36,6 +38,13 @@ class Deps:
         return SentenceTransformerEmbedder(
             s.embed_model, s.embed_model_revision, s.embed_batch_size
         )
+
+    @cached_property
+    def reranker(self) -> Reranker:
+        if self.reranker_factory:
+            return self.reranker_factory()
+        s = self.settings
+        return CrossEncoderReranker(s.rerank_model, s.rerank_model_revision)
 
     def store(self, manifest: Manifest) -> VectorStore:
         if "store" not in self._cache:
@@ -59,6 +68,8 @@ class Deps:
             rrf_k=s.rrf_k,
             top_k_vector=s.top_k_vector,
             top_k_bm25=s.top_k_bm25,
+            reranker=self.reranker,
+            rerank_candidates=s.rerank_candidates,
         )
 
     @cached_property

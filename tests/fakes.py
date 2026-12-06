@@ -75,3 +75,18 @@ class FakeLLM(LiteLLMClient):
     @property
     def calls(self) -> list[dict[str, object]]:
         return self.fake.calls
+
+
+class FakeReranker:
+    """Scores a text by how many query words it contains; records the calls."""
+
+    model_name = "fake/reranker"
+    revision = "test"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: Sequence[str]) -> list[float]:
+        self.calls.append((query, list(texts)))
+        words = set(query.lower().split())
+        return [float(len(words & set(t.lower().split()))) for t in texts]
