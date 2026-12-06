@@ -1,10 +1,12 @@
 """Dependency container. Heavy objects (embedding model, store, LLM) are built lazily, once."""
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
+from filinglens.api.jobs import JobStore
 from filinglens.config import Settings
 from filinglens.core.interfaces import LLMClient, Retriever, VectorStore
 from filinglens.core.llm import LiteLLMClient
@@ -25,6 +27,8 @@ class Deps:
     embedder_factory: Callable[[], Embedder] | None = None
     llm_factory: Callable[[], LLMClient] | None = None
     reranker_factory: Callable[[], Reranker] | None = None
+    jobs: JobStore = field(default_factory=JobStore)
+    ingest_lock: threading.Lock = field(default_factory=threading.Lock)  # one ingestion at a time
     _cache: dict[str, object] = field(default_factory=dict)
 
     def manifest(self) -> Manifest | None:
