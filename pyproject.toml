@@ -9,12 +9,18 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
+    "chromadb>=1.5.9",
     "pdfplumber>=0.11.11",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "selectolax>=1.0.2",
+    "sentence-transformers>=6.3.0",
     "structlog>=26.1.0",
+    "typer>=0.29.3",
 ]
+
+[project.scripts]
+filinglens = "filinglens.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
