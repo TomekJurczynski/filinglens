@@ -14,3 +14,4 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 - PDF parser: text and pipe-separated tables per page, with a page limit.
 - Chunker with a guaranteed 120 character overlap, stable chunk ids and paragraph-accurate citation labels.
 - Chroma vector store, embedding in batches, index manifest and the `filinglens ingest` command.
+- LiteLLM client with retries, fallback model, cost tracking and validated JSON output with one correction retry.
