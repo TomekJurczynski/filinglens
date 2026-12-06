@@ -7,3 +7,6 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 ### Added
 
 - Project skeleton: uv, ruff, mypy, pytest, pre-commit hooks and Makefile.
+- CI workflow, Dependabot, PR template and ADRs 0001-0003.
+- Settings with validation, `.env.example` and structured JSON logging.
+- Pydantic schemas (findings, reports, answers, chunks, API) and `VectorStore`, `Retriever`, `LLMClient` protocols.
