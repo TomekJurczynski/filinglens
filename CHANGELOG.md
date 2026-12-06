@@ -11,3 +11,4 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 - Settings with validation, `.env.example` and structured JSON logging.
 - Pydantic schemas (findings, reports, answers, chunks, API) and `VectorStore`, `Retriever`, `LLMClient` protocols.
 - HTML parser for 10-K filings: Item sections, pipe-separated tables, fiscal year and period end from dei fields.
+- PDF parser: text and pipe-separated tables per page, with a page limit.
