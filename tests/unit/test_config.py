@@ -20,6 +20,7 @@ def test_defaults_match_the_env_example() -> None:
     assert s.retrieval_mode == "hybrid_rerank"
     assert s.min_relevance_score == 0.30
     assert s.rrf_k == 60
+    assert s.rerank_model_revision == "233902d25c440f23af6f7d6e94d2946bac0bee0a"
 
 
 def test_missing_sec_user_agent_stops_startup_with_a_readable_message(

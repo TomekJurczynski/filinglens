@@ -8,7 +8,7 @@ from filinglens.core.schemas import Chunk
 from filinglens.retrieval.bm25_index import Bm25Provider
 from filinglens.retrieval.retriever import HybridRetriever, ModeNotAvailableError, VectorRetriever
 from filinglens.retrieval.vector_store import ChromaVectorStore
-from tests.fakes import HashingEmbedder
+from tests.fakes import FakeReranker, HashingEmbedder
 
 EMBEDDER = HashingEmbedder()
 
@@ -42,8 +42,17 @@ def store(tmp_path: Path) -> ChromaVectorStore:
     return s
 
 
-def hybrid(store: ChromaVectorStore) -> HybridRetriever:
-    return HybridRetriever(store, EMBEDDER, Bm25Provider(store), {"apple": 1, "walmart": 1})
+def hybrid(
+    store: ChromaVectorStore, reranker: FakeReranker | None = None, candidates: int = 15
+) -> HybridRetriever:
+    return HybridRetriever(
+        store,
+        EMBEDDER,
+        Bm25Provider(store),
+        {"apple": 1, "walmart": 1},
+        reranker=reranker,
+        rerank_candidates=candidates,
+    )
 
 
 def ids(result_chunks: list) -> list[str]:  # type: ignore[type-arg]
@@ -98,9 +107,35 @@ def test_vector_mode_works_on_the_hybrid_retriever(store: ChromaVectorStore) -> 
     assert len(result.chunks) == 1
 
 
-def test_reranked_mode_is_not_available_yet(store: ChromaVectorStore) -> None:
+def test_reranked_mode_needs_a_reranker(store: ChromaVectorStore) -> None:
     with pytest.raises(ModeNotAvailableError):
         hybrid(store).retrieve("x", company="apple", mode="hybrid_rerank")
+
+
+def test_rerank_sees_only_the_rrf_candidates_and_its_order_wins(store: ChromaVectorStore) -> None:
+    fake = FakeReranker()
+    query = "legal proceedings"
+    result = hybrid(store, fake, candidates=2).retrieve(
+        query, company="apple", k=1, mode="hybrid_rerank"
+    )
+    assert len(fake.calls) == 1
+    assert len(fake.calls[0][1]) == 2  # RERANK_CANDIDATES, not all chunks
+    assert ids(result.chunks) == ["b"]  # the only chunk with both query words
+    assert result.chunks[0].score == 2.0  # the reranker's score replaces the RRF score
+
+
+def test_rerank_keeps_the_best_vector_score(store: ChromaVectorStore) -> None:
+    plain = hybrid(store).retrieve("legal proceedings", company="apple", mode="hybrid")
+    reranked = hybrid(store, FakeReranker()).retrieve(
+        "legal proceedings", company="apple", mode="hybrid_rerank"
+    )
+    assert reranked.best_vector_score == plain.best_vector_score
+
+
+def test_hybrid_mode_does_not_call_the_reranker(store: ChromaVectorStore) -> None:
+    fake = FakeReranker()
+    hybrid(store, fake).retrieve("legal", company="apple", mode="hybrid")
+    assert fake.calls == []
 
 
 def test_nothing_found_gives_an_empty_retrieval(tmp_path: Path) -> None:

@@ -11,7 +11,7 @@ from filinglens.core.llm import LLMUnavailableError
 from filinglens.ingestion.manifest import manifest_path, new_manifest, read_manifest, write_manifest
 from filinglens.ingestion.pipeline import ingest_folder
 from filinglens.retrieval.vector_store import ChromaVectorStore
-from tests.fakes import FakeLLM, HashingEmbedder
+from tests.fakes import FakeLLM, FakeReranker, HashingEmbedder
 from tests.unit.test_llm import rate_limit
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "mini_10k.html"
@@ -48,7 +48,12 @@ def indexed(tmp_path: Path) -> Settings:
 
 
 def client(settings: Settings, llm: FakeLLM | None = None) -> TestClient:
-    deps = Deps(settings, embedder_factory=lambda: EMBEDDER, llm_factory=lambda: llm or FakeLLM([]))
+    deps = Deps(
+        settings,
+        embedder_factory=lambda: EMBEDDER,
+        llm_factory=lambda: llm or FakeLLM([]),
+        reranker_factory=FakeReranker,
+    )
     return TestClient(create_app(deps), raise_server_exceptions=False)
 
 
@@ -192,11 +197,6 @@ def test_citation_to_an_unknown_chunk_is_not_returned(indexed: Settings) -> None
             "validation_error",
         ),
         (
-            {"ticker": "MINI", "question": "What are the risks?", "mode": "hybrid_rerank"},
-            422,
-            "validation_error",
-        ),
-        (
             {"ticker": "MINI", "question": "What are the risks?", "use_agent": True},
             422,
             "validation_error",
@@ -211,7 +211,8 @@ def test_error_codes(indexed: Settings, payload: dict[str, object], status: int,
     assert error["request_id"] == response.headers["X-Request-ID"]
 
 
-def test_hybrid_mode_is_accepted(indexed: Settings) -> None:
+@pytest.mark.parametrize("mode", ["hybrid", "hybrid_rerank"])
+def test_hybrid_modes_are_accepted(indexed: Settings, mode: str) -> None:
     quote = "Cybersecurity incidents could disrupt operations."
     llm = FakeLLM([answer_json(first_chunk_id(indexed), quote)])
     response = client(indexed, llm).post(
@@ -219,11 +220,11 @@ def test_hybrid_mode_is_accepted(indexed: Settings) -> None:
         json={
             "ticker": "MINI",
             "question": "Could cybersecurity incidents disrupt operations?",
-            "mode": "hybrid",
+            "mode": mode,
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["meta"]["mode"] == "hybrid"
+    assert response.json()["meta"]["mode"] == mode
     assert response.json()["answer"]["citations"][0]["quote"] == quote
 
 
