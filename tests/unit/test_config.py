@@ -1,0 +1,69 @@
+from pathlib import Path
+
+import pytest
+
+from filinglens.config import ConfigError, Settings, load_settings
+
+UA = "Test Person test@example.com"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def make(**overrides: object) -> Settings:
+    values: dict[str, object] = {"sec_user_agent": UA, **overrides}
+    return Settings(_env_file=None, **values)  # type: ignore[arg-type]
+
+
+def test_defaults_match_the_env_example() -> None:
+    s = make()
+    assert s.app_env == "local"
+    assert (s.chunk_size, s.chunk_overlap) == (900, 120)
+    assert s.retrieval_mode == "hybrid_rerank"
+    assert s.min_relevance_score == 0.30
+    assert s.rrf_k == 60
+
+
+def test_missing_sec_user_agent_stops_startup_with_a_readable_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(ROOT / "tests")  # no .env here
+    with pytest.raises(ConfigError) as error:
+        load_settings(env_file=None)
+    message = str(error.value)
+    assert "SEC_USER_AGENT" in message
+    assert "Traceback" not in message
+
+
+@pytest.mark.parametrize("value", ["Name Surname", "Name Surname é@example.com"])
+def test_sec_user_agent_needs_an_email_in_ascii(value: str) -> None:
+    with pytest.raises(ValueError, match="SEC_USER_AGENT"):
+        make(sec_user_agent=value)
+
+
+@pytest.mark.parametrize("overlap", [900, 1000])
+def test_chunk_overlap_must_be_smaller_than_chunk_size(overlap: int) -> None:
+    with pytest.raises(ValueError, match="CHUNK_OVERLAP"):
+        make(chunk_size=900, chunk_overlap=overlap)
+
+
+def test_sec_rate_limit_stays_below_the_sec_limit() -> None:
+    with pytest.raises(ValueError, match="SEC_MAX_RPS"):
+        make(sec_max_rps=11)
+
+
+def test_prod_profile_requires_an_api_key() -> None:
+    with pytest.raises(ValueError, match="API_KEY"):
+        make(app_env="prod", api_key="")
+    assert make(app_env="prod", api_key="secret").api_key == "secret"
+
+
+def test_unknown_retrieval_mode_is_rejected() -> None:
+    with pytest.raises(ValueError, match="retrieval_mode"):
+        make(retrieval_mode="bm25_only")
+
+
+def test_env_example_is_valid_once_the_user_agent_is_filled_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SEC_USER_AGENT", UA)
+    settings = Settings(_env_file=ROOT / ".env.example")
+    assert settings.chunk_overlap < settings.chunk_size
