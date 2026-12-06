@@ -86,5 +86,87 @@ def ingest(
     typer.echo(f"{len(results)} documents, {store.count()} chunks in {manifest.collection}")
 
 
+DATASET_DEFAULT = Path("evals/datasets/qa_draft.jsonl")
+
+
+@app.command("check-dataset")
+def check_dataset(
+    dataset: Annotated[Path, typer.Argument(help="Dataset JSONL file")] = DATASET_DEFAULT,
+    raw: Annotated[Path, typer.Option(help="Folder with the filings")] = Path("data/raw"),
+) -> None:
+    """Validate a dataset: schema, categories, and every quote against the parser output."""
+    from collections import Counter
+
+    from filinglens.evals.dataset import DatasetError, category_counts, load_dataset
+    from filinglens.evals.gold import unresolved
+    from filinglens.ingestion.chunker import chunk_filing
+    from filinglens.ingestion.html_parser import parse_10k_html
+
+    settings = _settings()
+    try:
+        records = load_dataset(dataset)
+    except DatasetError as error:
+        typer.echo(f"INVALID: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    docs = sorted({e.doc_id for r in records for e in r.gold_evidence})
+    chunks_by_doc = {}
+    for doc_id in docs:
+        file = raw / f"{doc_id}.html"
+        if not file.exists():
+            typer.echo(f"INVALID: {file} is missing", err=True)
+            raise typer.Exit(code=1)
+        chunks_by_doc[doc_id] = chunk_filing(
+            parse_10k_html(file.read_text(encoding="utf-8")),
+            company=doc_id.split("_")[0],
+            doc_id=doc_id,
+            size=settings.chunk_size,
+            overlap=settings.chunk_overlap,
+        )
+    problems = unresolved(records, chunks_by_doc)
+    typer.echo(
+        f"{dataset.name}: {len(records)} records, "
+        f"{sum(len(r.gold_evidence) for r in records)} evidence quotes"
+    )
+    for category, (have, target) in category_counts(records).items():
+        typer.echo(f"  {category:13s} {have:3d} / {target}")
+    typer.echo(f"  authors: {dict(Counter(r.author for r in records))}")
+    for problem in problems:
+        typer.echo(f"PROBLEM: {problem}", err=True)
+    if problems:
+        raise typer.Exit(code=1)
+    typer.echo("OK: every quote is in the filing and in at least one chunk.")
+
+
+@app.command()
+def label(
+    question: Annotated[str, typer.Argument(help="The question to find evidence for")],
+    company: Annotated[list[str], typer.Option(help="Company name, e.g. apple (repeatable)")],
+    save: Annotated[Path | None, typer.Option(help="Dataset file to update")] = None,
+    record_id: Annotated[str | None, typer.Option("--id", help="Record id to update")] = None,
+    k: Annotated[int, typer.Option(help="Number of candidates")] = 10,
+) -> None:
+    """Find candidate chunks for a question and pick verbatim quotes as gold evidence."""
+    import json
+
+    from filinglens.api.deps import Deps
+    from filinglens.evals.labeling import candidates, label_session, save_evidence
+
+    settings = _settings()
+    deps = Deps(settings)
+    manifest = deps.manifest()
+    if manifest is None:
+        typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
+        raise typer.Exit(code=2)
+    pool = candidates(deps.retriever(manifest), question, company, k)
+    all_chunks = [c for name in company for c in deps.store(manifest).chunks_of({"company": name})]
+    chosen = label_session(
+        pool, all_chunks, ask=lambda p: typer.prompt(p, default=""), say=typer.echo
+    )
+    typer.echo(json.dumps([e.model_dump() for e in chosen], ensure_ascii=False, indent=1))
+    if save is not None and record_id is not None and chosen:
+        save_evidence(save, record_id, chosen)
+        typer.echo(f"Saved {len(chosen)} quotes to {record_id} in {save}")
+
+
 if __name__ == "__main__":
     app()

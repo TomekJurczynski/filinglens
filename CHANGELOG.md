@@ -6,6 +6,8 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- Evaluation dataset schema and loader (`QARecord`, `filinglens check-dataset`), gold chunk resolution from quotes, and the `filinglens label` helper that finds candidate chunks and records verbatim quotes as gold evidence.
+- `scripts/calibrate_relevance.py` compares the vector cosine and the reranker score as relevance signals.
 - `GET /chunks/{chunk_id}` returns the full chunk behind a citation; the UI loads it on demand. The 413 error code is `file_too_large`, as in docs/03.
 
 ## [0.2.0] - 2026-12-06
