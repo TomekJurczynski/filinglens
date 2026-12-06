@@ -10,6 +10,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- Retrieval metrics (Hit@k, MRR, Recall@k, Precision@k; per document group for comparison and year-over-year questions; aggregates overall, per category and per author), `filinglens eval-retrieval` / `make eval` and versioned results in `evals/results/`. First results for the three search modes and chunk sizes 600, 900 and 1200 on the dev split.
 - `qa_v1.jsonl`: 100 questions (draft plus 70 external), frozen, with a seeded test split of 20 records; `gold_chunk_ids` now include every chunk of the document that contains the quote, in any section; `check-dataset` also checks the declared section. Supporting quotes added to nine draft records, q008 answer in the filing's own units.
 - Evaluation dataset schema and loader (`QARecord`, `filinglens check-dataset`), gold chunk resolution from quotes, and the `filinglens label` helper that finds candidate chunks and records verbatim quotes as gold evidence.
 - `scripts/calibrate_relevance.py` compares the vector cosine and the reranker score as relevance signals.

@@ -1,5 +1,6 @@
 """Command line interface: `filinglens ingest <folder>`."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -168,6 +169,62 @@ def label(
     if save is not None and record_id is not None and chosen:
         save_evidence(save, record_id, chosen)
         typer.echo(f"Saved {len(chosen)} quotes to {record_id} in {save}")
+
+
+@app.command("eval-retrieval")
+def eval_retrieval(
+    dataset: Annotated[Path, typer.Option(help="Dataset JSONL file")] = Path(
+        "evals/datasets/qa_v1.jsonl"
+    ),
+    mode: Annotated[str, typer.Option(help="vector, hybrid, hybrid_rerank or all")] = "all",
+    split: Annotated[str, typer.Option(help="dev (default), test or all")] = "dev",
+    depth: Annotated[int, typer.Option(help="Ranking depth per document")] = 15,
+    tag: Annotated[str, typer.Option(help="Label of the run, e.g. size600")] = "",
+    out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
+    final: Annotated[bool, typer.Option(help="Allow the test split (final report only)")] = False,
+) -> None:
+    """Retrieval metrics (Hit@k, MRR, Recall@k, Precision@k) on the dataset; no LLM, no network."""
+    import json
+
+    from filinglens.api.deps import Deps
+    from filinglens.evals.dataset import load_dataset
+    from filinglens.evals.runner import (
+        git_state,
+        markdown_table,
+        result_document,
+        run_config,
+        run_retrieval,
+    )
+
+    if split in ("test", "all") and not final:
+        typer.echo(
+            "The test split is not used for tuning. Pass --final for the final report.", err=True
+        )
+        raise typer.Exit(code=2)
+    modes = ["vector", "hybrid", "hybrid_rerank"] if mode == "all" else [mode]
+    settings = _settings()
+    deps = Deps(settings)
+    manifest = deps.manifest()
+    if manifest is None:
+        typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
+        raise typer.Exit(code=2)
+    records = [r for r in load_dataset(dataset) if split == "all" or r.split == split]
+    retriever, store = deps.retriever(manifest), deps.store(manifest)
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    for selected in modes:
+        results = run_retrieval(records, retriever, store, mode=selected, depth=depth)  # type: ignore[arg-type]
+        document = result_document(
+            results,
+            dataset=dataset,
+            split=split,
+            config=run_config(settings, selected, depth),
+            tag=tag,
+        )
+        name = f"{stamp}_{git_state()['commit']}_retrieval_{selected}{'_' + tag if tag else ''}"
+        (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
+        (out / f"{name}.md").write_text(markdown_table(document), encoding="utf-8")
+        typer.echo(markdown_table(document))
 
 
 if __name__ == "__main__":
