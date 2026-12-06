@@ -1,6 +1,6 @@
 [project]
 name = "filinglens"
-version = "0.1.0"
+version = "0.2.0"
 description = "Due diligence assistant over SEC 10-K filings with citations verified by code."
 authors = [
     { name = "TomekJurczynski", email = "47797702+TomekJurczynski@users.noreply.github.com" }
