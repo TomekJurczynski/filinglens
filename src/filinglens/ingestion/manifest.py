@@ -14,6 +14,7 @@ class CompanyEntry(BaseModel):
 
 class Manifest(BaseModel):
     embed_model: str
+    embed_revision: str = ""
     chunk_size: int
     chunk_overlap: int
     index_schema_version: int
@@ -22,11 +23,17 @@ class Manifest(BaseModel):
     companies: dict[str, CompanyEntry] = Field(default_factory=dict)
 
     def mismatch(
-        self, embed_model: str, chunk_size: int, chunk_overlap: int, schema: int
+        self, embed_model: str, revision: str, chunk_size: int, chunk_overlap: int, schema: int
     ) -> str | None:
         """Describe how the index differs from the current settings, or None when it matches."""
-        built = (self.embed_model, self.chunk_size, self.chunk_overlap, self.index_schema_version)
-        wanted = (embed_model, chunk_size, chunk_overlap, schema)
+        built = (
+            self.embed_model,
+            self.embed_revision,
+            self.chunk_size,
+            self.chunk_overlap,
+            self.index_schema_version,
+        )
+        wanted = (embed_model, revision, chunk_size, chunk_overlap, schema)
         if built == wanted:
             return None
         return f"Index built with {built}, settings use {wanted}. Run `make reindex`."
@@ -51,9 +58,12 @@ def write_manifest(path: Path, manifest: Manifest) -> None:
     path.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
 
-def new_manifest(embed_model: str, chunk_size: int, chunk_overlap: int, schema: int) -> Manifest:
+def new_manifest(
+    embed_model: str, revision: str, chunk_size: int, chunk_overlap: int, schema: int
+) -> Manifest:
     return Manifest(
         embed_model=embed_model,
+        embed_revision=revision,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
         index_schema_version=schema,

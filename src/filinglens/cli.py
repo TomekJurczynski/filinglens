@@ -35,6 +35,7 @@ def _manifest_for(settings: Settings) -> tuple[Manifest, Path]:
         return (
             new_manifest(
                 settings.embed_model,
+                settings.embed_model_revision,
                 settings.chunk_size,
                 settings.chunk_overlap,
                 settings.index_schema_version,
@@ -43,6 +44,7 @@ def _manifest_for(settings: Settings) -> tuple[Manifest, Path]:
         )
     problem = existing.mismatch(
         settings.embed_model,
+        settings.embed_model_revision,
         settings.chunk_size,
         settings.chunk_overlap,
         settings.index_schema_version,
@@ -68,7 +70,9 @@ def ingest(
     settings = _settings()
     manifest, path = _manifest_for(settings)
     store = ChromaVectorStore(settings.chroma_dir, manifest.collection)
-    embedder = SentenceTransformerEmbedder(settings.embed_model, settings.embed_batch_size)
+    embedder = SentenceTransformerEmbedder(
+        settings.embed_model, settings.embed_model_revision, settings.embed_batch_size
+    )
     results = ingest_folder(
         folder,
         store=store,
