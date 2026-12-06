@@ -4,6 +4,12 @@ import hashlib
 import math
 import re
 from collections.abc import Sequence
+from types import SimpleNamespace
+from typing import Any
+
+from tenacity.wait import wait_none
+
+from filinglens.core.llm import LiteLLMClient
 
 DIMENSIONS = 128
 
@@ -27,3 +33,45 @@ class HashingEmbedder:
             vector[int.from_bytes(digest[:4], "big") % DIMENSIONS] += 1.0
         norm = math.sqrt(sum(x * x for x in vector)) or 1.0
         return [x / norm for x in vector]
+
+
+class FakeCompletion:
+    """Scripted stand-in for `litellm.completion`: returns the next item of `script`, raising it
+    if it is an exception. Records every call."""
+
+    def __init__(self, script: "list[str | Exception]", cost: float = 0.001) -> None:
+        self.script = list(script)
+        self.cost = cost
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(kwargs)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=item))],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+        )
+
+    def cost_of(self, _response: object) -> float:
+        return self.cost
+
+
+class FakeLLM(LiteLLMClient):
+    """LLMClient for tests of the agent, guards and API: answers from a script and goes through
+    the real retry and validation-retry code, with no network and no waiting."""
+
+    def __init__(self, script: "list[str | Exception]", model: str = "fake/llm", **kwargs: Any):
+        self.fake = FakeCompletion(script)
+        super().__init__(
+            model,
+            completion=self.fake,
+            cost_of=self.fake.cost_of,
+            wait=wait_none(),
+            **kwargs,
+        )
+
+    @property
+    def calls(self) -> list[dict[str, object]]:
+        return self.fake.calls
