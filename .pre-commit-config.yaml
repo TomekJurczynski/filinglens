@@ -29,3 +29,20 @@ repos:
     hooks:
       - id: commitizen
         stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: pytest-fast
+        name: pytest (fast, no slow/e2e/llm)
+        entry: uv run pytest -m "not slow and not e2e and not llm" -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
