@@ -1,0 +1,13 @@
+[project]
+name = "filinglens"
+version = "0.1.0"
+description = "Due diligence assistant over SEC 10-K filings with citations verified by code."
+authors = [
+    { name = "TomekJurczynski", email = "47797702+TomekJurczynski@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
