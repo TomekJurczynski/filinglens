@@ -91,12 +91,45 @@ def _walk(node: LexborNode, buffer: list[str], blocks: list[str]) -> None:
             buffer.append(child.text_content or "")
         elif _is_hidden(child):
             continue
+        elif child.tag == "table":
+            _flush(buffer, blocks)
+            blocks.extend(_render_table(child))
         elif child.tag in BLOCK_TAGS:
             _flush(buffer, blocks)
             _walk(child, buffer, blocks)
             _flush(buffer, blocks)
         else:
             _walk(child, buffer, blocks)  # inline: no spaces added
+
+
+def _cell_text(cell: LexborNode) -> str:
+    blocks: list[str] = []
+    buffer: list[str] = []
+    _walk(cell, buffer, blocks)
+    _flush(buffer, blocks)
+    return " ".join(blocks)
+
+
+def _render_table(table: LexborNode) -> list[str]:
+    """Render a table as one paragraph of pipe-separated rows.
+
+    Each non-empty cell is followed by " |", so a row reads
+    "Operating income | $ | 29,825 | $ | 29,348 |". Empty cells are skipped and the cells that
+    only hold "$" or "%" stay separate, exactly as the filing lays them out. A table with a
+    single column is only a layout wrapper: its rows become ordinary paragraphs.
+    """
+    rows: list[list[str]] = []
+    for row in table.css("tr"):
+        cells = [_cell_text(c) for c in row.iter() if c.tag in ("td", "th")]
+        cells = [c for c in cells if c]
+        if cells:
+            rows.append(cells)
+    if not rows:
+        return []
+    if max(len(r) for r in rows) == 1:
+        return [r[0] for r in rows]
+    lines = [" ".join(f"{c} |" for c in r) for r in rows]
+    return ["\n".join(lines)]
 
 
 def _clean(text: str) -> str:

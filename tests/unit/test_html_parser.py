@@ -66,3 +66,42 @@ def test_paragraphs_are_numbered_from_one_within_a_section(filing: ParsedFiling)
     risk = filing.section("Item 1A")
     assert risk is not None
     assert risk.paragraphs[0].startswith("Our suppliers may fail")
+
+
+def test_tables_become_pipe_separated_rows(filing: ParsedFiling) -> None:
+    mda = filing.section("Item 7")
+    assert mda is not None
+    table = next(p for p in mda.paragraphs if "Operating income" in p)
+    assert table.splitlines() == [
+        "(Amounts in millions) | 2026 | 2025 |",  # the empty cell is skipped
+        "Operating income | $ | 29,825 | $ | 29,348 |",
+        "Thereafter | 23,255 |",
+    ]
+
+
+def test_single_column_layout_table_stays_plain_text(filing: ParsedFiling) -> None:
+    mda = filing.section("Item 7")
+    assert mda is not None
+    assert "A single-cell layout table keeps its text as a plain paragraph." in mda.paragraphs
+
+
+def test_table_of_contents_made_of_divs_is_ignored() -> None:
+    toc = "".join(f"<div>Item {i}.</div><div>Title</div><div>{i}</div>" for i in range(1, 10))
+    html = (
+        f"<html><body>{toc}"
+        "<div>Item 1. Business</div><div>We sell things.</div>"
+        "<div>Item 1A. Risk Factors</div><div>Things can go wrong.</div>"
+        "</body></html>"
+    )
+    filing = parse_10k_html(html)
+    assert [s.name for s in filing.sections] == ["Front", "Item 1", "Item 1A"]
+    assert filing.section("Item 1A").paragraphs == ["Things can go wrong."]  # type: ignore[union-attr]
+
+
+def test_short_section_is_not_mistaken_for_a_table_of_contents() -> None:
+    html = (
+        "<html><body><div>Item 1B. Unresolved Staff Comments</div><div>None.</div>"
+        "<div>Item 2. Properties</div><div>We own land.</div></body></html>"
+    )
+    filing = parse_10k_html(html)
+    assert filing.section("Item 1B").paragraphs == ["None."]  # type: ignore[union-attr]
