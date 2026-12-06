@@ -23,13 +23,6 @@ pytestmark = [
 
 MAX_QUOTE_CHARS = 120
 
-# The dataset labels this quote "Item 7", but the sentence is in Item 1 of the Walmart FY2026
-# filing. Tracked here so the mislabel stays visible; the dataset itself is left unchanged.
-KNOWN_SECTION_MISMATCH = {
-    ("q002", "During fiscal 2026, we generated total revenues of $713.2 billion"),
-    ("q029", "During fiscal 2026, we generated total revenues of $713.2 billion"),
-}
-
 
 def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text)
@@ -63,10 +56,6 @@ def test_quote_is_in_the_declared_section(
     parsed: dict[str, ParsedFiling], question: str, doc_id: str, section: str, quote: str
 ) -> None:
     assert len(quote) <= MAX_QUOTE_CHARS
-    if (question, quote) in KNOWN_SECTION_MISMATCH:
-        assert _normalize(quote) in _normalize(parsed[doc_id].text)
-        assert _normalize(quote) not in _normalize(parsed[doc_id].section(section).text)  # type: ignore[union-attr]
-        return
     found = parsed[doc_id].section(section)
     assert found is not None, f"{doc_id} has no {section}"
     assert _normalize(quote) in _normalize(found.text), f"{question}: quote not in {section}"
