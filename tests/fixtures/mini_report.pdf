@@ -1,0 +1,71 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 9 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 102 >>
+stream
+BT /F1 20 Tf 72 720 Td (Mini Report) Tj ET
+BT /F1 12 Tf 72 690 Td (Annual report of Mini Corp.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 9 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 185 >>
+stream
+BT /F1 16 Tf 72 720 Td (Risk factors) Tj ET
+BT /F1 12 Tf 72 696 Td (Suppliers may fail to deliver on time.) Tj ET
+BT /F1 12 Tf 72 680 Td (Cyber attacks could disrupt operations.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 9 0 R >> >> >>
+endobj
+8 0 obj
+<< /Length 495 >>
+stream
+BT /F1 16 Tf 72 720 Td (Financial summary) Tj ET
+72 680 m 472 680 l S
+72 650 m 472 650 l S
+72 620 m 472 620 l S
+72 680 m 72 620 l S
+272 680 m 272 620 l S
+372 680 m 372 620 l S
+472 680 m 472 620 l S
+BT /F1 12 Tf 78 660 Td (Revenue) Tj ET
+BT /F1 12 Tf 278 660 Td (2025) Tj ET
+BT /F1 12 Tf 378 660 Td (2024) Tj ET
+BT /F1 12 Tf 78 630 Td (Net sales) Tj ET
+BT /F1 12 Tf 278 630 Td (1,200) Tj ET
+BT /F1 12 Tf 378 630 Td (1,100) Tj ET
+BT /F1 12 Tf 72 590 Td (Figures are in millions of dollars.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000253 00000 n 
+0000000405 00000 n 
+0000000531 00000 n 
+0000000766 00000 n 
+0000000892 00000 n 
+0000001437 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1507
+%%EOF
