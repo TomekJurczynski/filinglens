@@ -20,9 +20,18 @@ When documents disagree, precedence is: `03` → `04` → `01`. The docs are wri
 2. One increment = one branch (name from the plan) = one pull request. Branch off an up-to-date `main`.
 3. Commit in small steps that follow the suggested commits (Conventional Commits). Every commit must pass `make lint type test`.
 4. Write the test first wherever the behaviour is specified precisely (citation guard, RRF, chunker, agent stop condition, API error codes).
-5. When an increment is done: summarise what was built, what the owner should learn from it and how to verify it manually; open the PR with `gh pr create` using the PR template; then **stop and wait for approval**. Merge with squash only after the owner says so.
-6. Learning-critical modules: chunker, RRF, citation guard, agent stop condition, evaluation metrics. Before implementing one, ask whether the owner wants to write it themselves (then provide tests and hints, and review afterwards) or receive it with an explanation.
-7. Anything outside the spec (a new dependency, a different library, a schema change) needs the owner's approval and an ADR in `docs/adr/`.
+5. **Work stage by stage.** Within a stage, go through all its increments in the order of `docs/04-build-plan.md` without stopping between them. When an increment is done, open the PR with `gh pr create` using the PR template. Squash-merge it yourself once checks are green: CI once `ci.yml` exists, before that `make lint type test` run locally. Then branch the next increment off the updated `main`.
+6. **Stop after each stage.** Write a stage report (max 25 lines, readable on a phone): what was built (file -> what it does), tests and CI status, deviations from the spec, open questions, and the next stage. Do not start the next stage until the owner says so.
+7. **Learning-critical modules are the exception:** chunker, RRF fusion, citation guard, agent stop condition, evaluation metrics. For each one: first explain the design in 5-10 plain sentences, then implement it with tests, then explain how it works and which function does what. Do not continue to the next increment until the owner confirms.
+8. Anything outside the spec (a new dependency, a different library, a schema change) needs the owner's approval and an ADR in `docs/adr/`.
+9. **Documentation freeze:** do not expand the docs. Edit a doc only when the code requires it, and mention the change in the stage report. Docs are still not edited without the owner's approval, except for such required changes.
+
+## Git and GitHub permissions
+
+- Allowed without asking: push feature branches, open PRs with `gh`, squash-merge a PR whose checks are green.
+- Never push to `main` directly, never force push, never use `--no-verify`, never delete branches that are not merged.
+- Never change repository, account, organization or global git settings.
+- Increment 1.2 (making the repository public and enabling branch protection) needs the owner's explicit approval: stop and ask.
 
 ## Hard rules
 

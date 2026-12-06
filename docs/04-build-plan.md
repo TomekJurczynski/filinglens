@@ -22,7 +22,7 @@ Szczegóły techniczne są w `01-technical-spec.md`, a kontrakt API, prompty i k
 | 5 · Produkcja | 5.1–5.6 | v1.0.0 | Dzień 5 |
 | 6 · Portfolio | 6.1–6.5 | — | Dzień 6 |
 
-Harmonogram to jeden etap na dzień (dzień 0 = etap 0, dzień 1 = etap 1, …, dzień 6 = etap 6). Zasady przyrostów się nie zmieniają: kolejność, commity i zatrzymanie po każdym przyroście (PR i akceptacja) obowiązują tak samo. Najbardziej ryzykowne są dzień 3 (fakty XBRL, okresy obrotowe, ewaluacja bazowa) i dzień 5 (pełna ewaluacja i wdrożenie); mogą potrwać dłużej niż jeden dzień.
+Harmonogram to jeden etap na dzień (dzień 0 = etap 0, dzień 1 = etap 1, …, dzień 6 = etap 6). Kolejność przyrostów i commity się nie zmieniają; agent zatrzymuje się po każdym etapie (raport etapu), a nie po każdym przyroście. Wyjątki opisuje `AGENTS.md`. Najbardziej ryzykowne są dzień 3 (fakty XBRL, okresy obrotowe, ewaluacja bazowa) i dzień 5 (pełna ewaluacja i wdrożenie); mogą potrwać dłużej niż jeden dzień.
 
 ---
 

@@ -153,6 +153,7 @@ filinglens/
 │   │   ├── prompts/           # prompty jako pliki .md z wersją w nazwie
 │   │   └── guards.py          # citation guard, walidacja wyjścia, limity
 │   ├── ingestion/
+│   │   ├── html_parser.py     # parser raportów z EDGAR (zasady w docs/edgar-notes.md)
 │   │   ├── pdf_parser.py      # tekst + tabele, numer strony
 │   │   ├── chunker.py         # podział, stabilne ID fragmentów
 │   │   ├── edgar.py           # klient SEC EDGAR (submissions, companyfacts)
