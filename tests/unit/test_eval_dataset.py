@@ -34,7 +34,7 @@ def write(tmp_path: Path, *records: dict[str, object]) -> Path:
 def test_the_draft_dataset_is_valid() -> None:
     records = load_dataset(DRAFT)
     assert len(records) == 30
-    assert sum(len(r.gold_evidence) for r in records) == 65
+    assert sum(len(r.gold_evidence) for r in records) == 81
     assert {r.author for r in records} == {"owner", "external"}
 
 

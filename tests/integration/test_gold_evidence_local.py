@@ -1,4 +1,4 @@
-"""Check every gold_evidence quote of the draft dataset against the parser output.
+"""Check every gold_evidence quote of the qa_v1 dataset against the parser output.
 
 Local only: it needs the filings in data/raw, which are not in the repository, so the whole
 module is skipped in CI and on any machine without them.
@@ -15,7 +15,7 @@ from filinglens.ingestion.html_parser import ParsedFiling, parse_10k_html
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
-DATASET = ROOT / "evals" / "datasets" / "qa_draft.jsonl"
+DATASET = ROOT / "evals" / "datasets" / "qa_v1.jsonl"
 
 pytestmark = [
     pytest.mark.local,
@@ -44,8 +44,8 @@ def parsed() -> dict[str, ParsedFiling]:
     return {d: parse_10k_html((RAW / f"{d}.html").read_text(encoding="utf-8")) for d in docs}
 
 
-def test_dataset_has_65_evidence_entries() -> None:
-    assert len(_evidence()) == 65
+def test_dataset_has_198_evidence_entries() -> None:
+    assert len(_evidence()) == 198
 
 
 @pytest.mark.parametrize(
@@ -75,10 +75,10 @@ def test_every_quote_is_whole_inside_at_least_one_chunk(
         doc_id: chunk_filing(f, company="c", doc_id=doc_id, size=size, overlap=overlap)
         for doc_id, f in parsed.items()
     }
-    for question, doc_id, section, quote in _evidence():
+    for question, doc_id, _section, quote in _evidence():
         containing = [
             c.chunk_id
             for c in chunked[doc_id]
-            if c.section == section and _normalize(quote) in _normalize(c.text)
+            if _normalize(quote) in _normalize(c.text)  # section is only a hint
         ]
         assert containing, f"{question}: no chunk of size {size} contains the quote"

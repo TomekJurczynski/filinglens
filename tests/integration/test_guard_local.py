@@ -1,4 +1,4 @@
-"""Run the citation guard over the 30 draft questions on real parsed filings.
+"""Run the citation guard over the 100 questions of qa_v1 on real parsed filings.
 
 reference_answer plays the explanation and the gold_evidence quotes play the citations. Every
 reject must be explained (a number that is derived, not quoted) or fixed. Local only: it needs
@@ -17,33 +17,28 @@ from filinglens.ingestion.html_parser import parse_10k_html
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
-DATASET = ROOT / "evals" / "datasets" / "qa_draft.jsonl"
+DATASET = ROOT / "evals" / "datasets" / "qa_v1.jsonl"
 
 pytestmark = [
     pytest.mark.local,
     pytest.mark.skipif(not RAW.is_dir() or not any(RAW.glob("*.html")), reason="data/raw is empty"),
 ]
 
-# Rejects of the first run over the 30 draft questions (increment 2.10), all explained:
+# Rejects of the guard over the reference answers of qa_v1 (the gold quotes are the citations).
+# After increment 3.2 added the missing supporting quotes to nine draft records and rewrote the
+# unit conversion of q008 (all 100 records were checked), two records remain, both explained:
 #
-# DERIVED: the reference answer states the number differently from the filing, so the guard
-# is right to reject it. q008 writes "$5.0 billion" and "$10.0 billion" where the filing table
-# says 5,000 and 10,000 (millions): a unit conversion, which the guard never accepts.
-KNOWN_DERIVED: dict[str, set[str]] = {"q008": {"5.0", "10.0"}}
+# DERIVED: a number the reference answer computes or converts. None left.
+KNOWN_DERIVED: dict[str, set[str]] = {}
 
 # UNQUOTED: the number is in the filing (checked below), but not in the chunk of the gold quote.
-# gold_evidence is the minimal evidence for retrieval metrics, while the reference answer may use
-# more of the filing. A real answer cites the chunk that holds the number, and then it passes.
+#   q073: the answer names the prior fiscal year ("FY2025, ended 2025-09-27"); the year is
+#         metadata of the other document, not of the cited FY2026 chunk.
+#   q091: years of the Indian regulator's review period ("2009 to 2015", "2018"), stated in
+#         the same Item but outside the quoted sentences.
 KNOWN_UNQUOTED: dict[str, set[str]] = {
-    "q003": {"15.0", "2054"},
-    "q005": {"100", "3"},
-    "q010": {"500"},
-    "q018": {"82"},
-    "q019": {"2023", "2027", "3.3"},
-    "q020": {"0.7"},
-    "q022": {"184"},
-    "q028": {"5103", "5501"},
-    "q029": {"29825", "713163"},
+    "q073": {"2025"},
+    "q091": {"2009", "2015", "2018"},
 }
 
 
