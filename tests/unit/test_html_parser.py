@@ -87,15 +87,20 @@ def test_single_column_layout_table_stays_plain_text(filing: ParsedFiling) -> No
 
 def test_table_of_contents_made_of_divs_is_ignored() -> None:
     toc = "".join(f"<div>Item {i}.</div><div>Title</div><div>{i}</div>" for i in range(1, 10))
-    html = (
-        f"<html><body>{toc}"
-        "<div>Item 1. Business</div><div>We sell things.</div>"
-        "<div>Item 1A. Risk Factors</div><div>Things can go wrong.</div>"
-        "</body></html>"
+    body = "".join(
+        f"<div>Item {i}. Title {i}</div><div>Text of item {i}.</div>" for i in range(1, 10)
     )
-    filing = parse_10k_html(html)
-    assert [s.name for s in filing.sections] == ["Front", "Item 1", "Item 1A"]
-    assert filing.section("Item 1A").paragraphs == ["Things can go wrong."]  # type: ignore[union-attr]
+    filing = parse_10k_html(f"<html><body>{toc}{body}</body></html>")
+    names = [s.name for s in filing.sections]
+    assert names == ["Front"] + [f"Item {i}" for i in range(1, 10)]
+    assert filing.section("Item 3").paragraphs == ["Text of item 3."]  # type: ignore[union-attr]
+
+
+def test_part_iii_headings_at_the_end_are_not_a_table_of_contents() -> None:
+    items = ["9", "9A", "9B", "9C", "10", "11", "12", "13", "14"]
+    body = "".join(f"<div>Item {i}. Title</div><div>Text {i}.</div>" for i in items)
+    filing = parse_10k_html(f"<html><body>{body}</body></html>")
+    assert [s.name for s in filing.sections] == [f"Item {i}" for i in items]
 
 
 def test_short_section_is_not_mistaken_for_a_table_of_contents() -> None:

@@ -15,7 +15,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 BLOCK_TAGS = frozenset(
     {"div", "p", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "br", "body"}
 )
-HEADING_MAX_CHARS = 160
+HEADING_MAX_CHARS = 250  # Costco appends a units note to the Item 7 heading
 TOC_MIN_ENTRIES = (
     8  # a run of at least this many Item headings close together is a table of contents
 )
@@ -190,10 +190,12 @@ def _split_sections(blocks: list[str]) -> list[Section]:
 def _without_toc(
     candidates: list[tuple[int, tuple[str, str]]],
 ) -> list[tuple[int, tuple[str, str]]]:
-    """Drop runs of Item headings that sit close together: that is a table of contents.
+    """Drop runs of Item headings that look like a table of contents.
 
-    Real sections can be short too (Item 1B often says only "None."), but a body never has
-    TOC_MIN_ENTRIES headings in a row that are all within TOC_MAX_GAP blocks of each other.
+    A table of contents is a run of at least TOC_MIN_ENTRIES headings that sit close together
+    in canonical Item order AND whose Items all come back later as real headings. The second
+    condition matters: the Part III headings at the end of a filing (Items 9 to 15) also sit
+    close together, but they are real and appear only once.
     """
     runs: list[list[tuple[int, tuple[str, str]]]] = []
     for candidate in candidates:
@@ -207,7 +209,15 @@ def _without_toc(
             runs[-1].append(candidate)
         else:
             runs.append([candidate])
-    return [c for run in runs if len(run) < TOC_MIN_ENTRIES for c in run]
+
+    kept: list[tuple[int, tuple[str, str]]] = []
+    for run in runs:
+        later = {h[0] for i, h in candidates if i > run[-1][0]}
+        returns = sum(1 for _, h in run if h[0] in later)
+        is_toc = len(run) >= TOC_MIN_ENTRIES and returns * 2 >= len(run)
+        if not is_toc:
+            kept.extend(run)
+    return kept
 
 
 def _choose_headings(
