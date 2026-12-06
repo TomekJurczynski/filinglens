@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from filinglens.ingestion.chunker import chunk_filing
 from filinglens.ingestion.html_parser import ParsedFiling, parse_10k_html
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,3 +60,25 @@ def test_quote_is_in_the_declared_section(
     found = parsed[doc_id].section(section)
     assert found is not None, f"{doc_id} has no {section}"
     assert _normalize(quote) in _normalize(found.text), f"{question}: quote not in {section}"
+
+
+@pytest.mark.parametrize("config", [(600, 120), (900, 120), (1200, 120)])
+def test_every_quote_is_whole_inside_at_least_one_chunk(
+    parsed: dict[str, ParsedFiling], config: tuple[int, int]
+) -> None:
+    """The reason for the 120 character overlap: no quote may be cut by a chunk boundary.
+
+    gold_chunk_ids are all chunks that contain the quote (a retrieval hit is any of them).
+    """
+    size, overlap = config
+    chunked = {
+        doc_id: chunk_filing(f, company="c", doc_id=doc_id, size=size, overlap=overlap)
+        for doc_id, f in parsed.items()
+    }
+    for question, doc_id, section, quote in _evidence():
+        containing = [
+            c.chunk_id
+            for c in chunked[doc_id]
+            if c.section == section and _normalize(quote) in _normalize(c.text)
+        ]
+        assert containing, f"{question}: no chunk of size {size} contains the quote"
