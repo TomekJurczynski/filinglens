@@ -44,6 +44,9 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
 ]
+ui = [
+    "streamlit>=1.68.0",
+]
 
 [tool.ruff]
 line-length = 100
@@ -86,3 +89,6 @@ branch = true
 
 [tool.commitizen]
 name = "cz_conventional_commits"
+
+[tool.uv]
+default-groups = ["dev", "ui"]
