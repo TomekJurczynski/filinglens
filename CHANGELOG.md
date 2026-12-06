@@ -4,6 +4,19 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- BM25 index per company, cached by company and index version.
+- Reciprocal Rank Fusion and the `hybrid` retrieval mode (vector + BM25); retrievers now return the best vector cosine separately from the fused chunks, and the relevance threshold uses it.
+- Cross-encoder reranker (pinned revision, lazy load) and the `hybrid_rerank` retrieval mode: RRF top 15 reordered by the cross-encoder, top 6 kept.
+- Citation guard: chunk ids must be evidence, quotes verified (exact or fuzzy with identical numbers), numbers in answers matched exactly against cited chunks; `/ask` reports `dropped_citations`; answers that fail the guard become `insufficient_evidence`.
+- `POST /ingest` (HTML filings and PDFs, type/size/name checks, background job) and `GET /ingest/{job_id}`; the manifest is written atomically.
+- Streamlit UI (`make ui`): companies table, upload with job status, questions with expandable citations, periods line, cost and time, disclaimer footer.
+
+## [0.1.0] - 2026-12-06
+
 ### Added
 
 - Project skeleton: uv, ruff, mypy, pytest, pre-commit hooks and Makefile.
@@ -16,8 +29,3 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 - Chroma vector store, embedding in batches, index manifest and the `filinglens ingest` command.
 - LiteLLM client with retries, fallback model, cost tracking and validated JSON output with one correction retry.
 - Vector Q&A with the qa_v1 prompt and a relevance threshold; FastAPI app with /health, /ready, /companies and /ask, unified error format and request ids.
-- BM25 index per company, cached by company and index version.
-- Reciprocal Rank Fusion and the `hybrid` retrieval mode (vector + BM25); retrievers now return the best vector cosine separately from the fused chunks, and the relevance threshold uses it.
-- Cross-encoder reranker (pinned revision, lazy load) and the `hybrid_rerank` retrieval mode: RRF top 15 reordered by the cross-encoder, top 6 kept.
-- Citation guard: chunk ids must be evidence, quotes verified (exact or fuzzy with identical numbers), numbers in answers matched exactly against cited chunks; `/ask` reports `dropped_citations`; answers that fail the guard become `insufficient_evidence`.
-- `POST /ingest` (HTML filings and PDFs, type/size/name checks, background job) and `GET /ingest/{job_id}`; the manifest is written atomically.

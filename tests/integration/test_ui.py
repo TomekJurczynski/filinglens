@@ -1,0 +1,267 @@
+"""UI tests: the API client against a mocked transport, and the Streamlit app with AppTest."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from filinglens.ui.api_client import ApiClient, ApiProblem, wait_for_job
+from filinglens.ui.view import DISCLAIMER
+
+APP = Path(__file__).resolve().parents[2] / "src" / "filinglens" / "ui" / "streamlit_app.py"
+
+COMPANIES = [
+    {
+        "ticker": "MINI",
+        "name": "mini",
+        "documents": ["mini_10-K_2026"],
+        "chunks": 4,
+        "index_version": 1,
+    }
+]
+ANSWER = {
+    "answer": {
+        "answer": "Cybersecurity incidents could disrupt operations.",
+        "citations": [
+            {
+                "chunk_id": "abc123",
+                "source_label": "mini_10-K_2026, Item 1A, para 2",
+                "quote": "Cybersecurity incidents could disrupt operations.",
+            }
+        ],
+        "insufficient_evidence": False,
+        "periods": [{"company": "mini", "fiscal_year": 2026, "period_end": "2026-01-31"}],
+    },
+    "meta": {
+        "request_id": "r1",
+        "model": "fake/llm",
+        "prompt_version": "qa_v1",
+        "mode": "hybrid",
+        "cost_usd": 0.002,
+        "latency_ms": 1200,
+        "dropped_citations": 0,
+    },
+}
+INSUFFICIENT = {
+    "answer": {
+        "answer": "The indexed filings do not contain enough evidence to answer this question.",
+        "citations": [],
+        "insufficient_evidence": True,
+        "periods": [],
+    },
+    "meta": {**ANSWER["meta"], "model": ""},  # type: ignore[dict-item]
+}
+
+
+def error(code: str, message: str, status: int) -> httpx.Response:
+    body = {"error": {"code": code, "message": message, "request_id": "rq1"}}
+    return httpx.Response(status, json=body)
+
+
+def api(handler: Any) -> ApiClient:
+    return ApiClient("http://api.test", "secret", transport=httpx.MockTransport(handler))
+
+
+# --- client ----------------------------------------------------------------------------------
+
+
+def test_client_sends_the_api_key_and_parses_companies() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=COMPANIES)
+
+    assert api(handler).companies() == COMPANIES
+    assert seen[0].headers["X-API-Key"] == "secret"
+
+
+def test_ask_returns_the_body_and_the_cost_header() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == {
+            "ticker": "MINI",
+            "question": "What?",
+            "mode": "hybrid",
+        }
+        return httpx.Response(200, json=ANSWER, headers={"X-Cost-USD": "0.002000"})
+
+    result = api(handler).ask("MINI", "What?", "hybrid")
+    assert result.cost_usd == 0.002
+    assert result.body["answer"]["citations"][0]["chunk_id"] == "abc123"
+
+
+def test_api_errors_become_problems_with_code_message_and_request_id() -> None:
+    client = api(lambda _r: error("company_not_found", "No documents for 'X'.", 404))
+    with pytest.raises(ApiProblem) as caught:
+        client.ask("X", "What?", "hybrid")
+    assert (caught.value.code, caught.value.status, caught.value.request_id) == (
+        "company_not_found",
+        404,
+        "rq1",
+    )
+    assert "No documents" in caught.value.message
+
+
+def test_a_non_json_error_still_gives_a_problem() -> None:
+    client = api(lambda _r: httpx.Response(500, text="oops"))
+    with pytest.raises(ApiProblem) as caught:
+        client.companies()
+    assert caught.value.code == "http_error"
+
+
+def test_an_unreachable_api_says_how_to_start_it() -> None:
+    def handler(_r: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(ApiProblem) as caught:
+        api(handler).companies()
+    assert caught.value.code == "api_unreachable"
+    assert "make api" in caught.value.message
+
+
+def test_upload_posts_a_multipart_form_and_returns_the_job_id() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/ingest"
+        assert request.headers["content-type"].startswith("multipart/form-data")
+        body = request.content.decode("latin-1")
+        assert 'name="ticker"' in body and 'name="fiscal_year"' in body and "2026" in body
+        return httpx.Response(202, json={"job_id": "j1", "status": "queued"})
+
+    assert api(handler).upload(b"<html/>", "a.html", "text/html", "MINI", "10-K", 2026) == "j1"
+
+
+def test_wait_for_job_polls_until_done() -> None:
+    states = iter(["queued", "running", "done"])
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"job_id": "j1", "status": next(states), "chunks": 4})
+
+    sleeps: list[float] = []
+    seen: list[str] = []
+    job = wait_for_job(
+        api(handler), "j1", sleep=sleeps.append, on_status=lambda j: seen.append(j["status"])
+    )
+    assert job["status"] == "done"
+    assert seen == ["queued", "running", "done"]
+    assert len(sleeps) == 2
+
+
+def test_wait_for_job_stops_on_failure_and_on_timeout() -> None:
+    failed = api(lambda _r: httpx.Response(200, json={"job_id": "j", "status": "failed"}))
+    assert wait_for_job(failed, "j", sleep=lambda _s: None)["status"] == "failed"
+    stuck = api(lambda _r: httpx.Response(200, json={"job_id": "j", "status": "running"}))
+    with pytest.raises(ApiProblem, match="still running"):
+        wait_for_job(stuck, "j", timeout_s=3, sleep=lambda _s: None)
+
+
+# --- the app ---------------------------------------------------------------------------------
+
+
+def run_app(handler: Any) -> AppTest:
+    at = AppTest.from_file(str(APP), default_timeout=30)
+    at.session_state["api_client"] = api(handler)
+    return at.run()
+
+
+def routes(**responses: httpx.Response) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return responses[request.url.path]
+
+    return handler
+
+
+def ask_button(at: AppTest) -> Any:
+    return next(b for b in at.button if b.label == "Ask")
+
+
+def captions(at: AppTest) -> list[str]:
+    return [c.value for c in at.caption]
+
+
+def test_disclaimer_is_in_the_footer() -> None:
+    at = run_app(routes(**{"/companies": httpx.Response(200, json=COMPANIES)}))
+    assert not at.exception
+    assert DISCLAIMER in captions(at)
+
+
+def test_companies_tab_lists_documents() -> None:
+    at = run_app(routes(**{"/companies": httpx.Response(200, json=COMPANIES)}))
+    frame = at.dataframe[0].value
+    assert frame["Ticker"][0] == "MINI"
+    assert frame["Documents"][0] == "mini_10-K_2026"
+    assert frame["Chunks"][0] == 4
+
+
+def test_empty_index_invites_the_first_upload() -> None:
+    at = run_app(
+        routes(**{"/companies": error("not_ready", "No index yet. Run `filinglens ingest`.", 503)})
+    )
+    assert not at.exception
+    assert any("No index yet" in i.value for i in at.info)
+    assert DISCLAIMER in captions(at)
+
+
+def test_asking_shows_the_answer_citations_periods_and_cost() -> None:
+    at = run_app(
+        routes(
+            **{
+                "/companies": httpx.Response(200, json=COMPANIES),
+                "/ask": httpx.Response(200, json=ANSWER, headers={"X-Cost-USD": "0.002000"}),
+            }
+        )
+    )
+    at.text_area[0].set_value("Could cybersecurity incidents disrupt operations?")
+    ask_button(at).click().run()
+    assert not at.exception
+    assert any("Cybersecurity incidents could disrupt" in m.value for m in at.markdown)
+    assert any(e.label == "[1] mini_10-K_2026, Item 1A, para 2" for e in at.expander)
+    assert "Periods: Mini FY2026, ended 2026-01-31" in captions(at)
+    assert any("Cost $0.0020" in c for c in captions(at))
+    assert DISCLAIMER in captions(at)
+
+
+def test_insufficient_evidence_gets_a_clear_warning() -> None:
+    at = run_app(
+        routes(
+            **{
+                "/companies": httpx.Response(200, json=COMPANIES),
+                "/ask": httpx.Response(200, json=INSUFFICIENT),
+            }
+        )
+    )
+    at.text_area[0].set_value("What is the CEO's favourite colour?")
+    ask_button(at).click().run()
+    assert any("Not enough evidence" in w.value for w in at.warning)
+    assert not at.expander
+
+
+def test_api_error_is_shown_not_raised() -> None:
+    at = run_app(
+        routes(
+            **{
+                "/companies": httpx.Response(200, json=COMPANIES),
+                "/ask": error("llm_unavailable", "The LLM provider is down.", 502),
+            }
+        )
+    )
+    at.text_area[0].set_value("Could cybersecurity incidents disrupt operations?")
+    ask_button(at).click().run()
+    assert not at.exception
+    assert any("The LLM provider is down. (request rq1)" in e.value for e in at.error)
+
+
+def test_a_too_short_question_is_not_sent() -> None:
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.path)
+        return httpx.Response(200, json=COMPANIES)
+
+    at = run_app(handler)
+    at.text_area[0].set_value("hi")
+    ask_button(at).click().run()
+    assert "/ask" not in sent
+    assert any("at least 5" in w.value for w in at.warning)

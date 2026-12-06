@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-all api ui ingest eval eval-compare reindex up down
+.PHONY: install lint type test test-all api ingest eval eval-compare reindex up down
 
 PYTEST_FAST = -m "not e2e and not llm"
 
@@ -22,6 +22,9 @@ test-all:
 api:
 	uv run uvicorn filinglens.api.main:build_app --factory --host 127.0.0.1 --port 8000
 
+ui:
+	uv run streamlit run src/filinglens/ui/streamlit_app.py
+
 # Targets below are created in later increments (see docs/04-build-plan.md).
-ui ingest eval eval-compare reindex up down:
+ingest eval eval-compare reindex up down:
 	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1
