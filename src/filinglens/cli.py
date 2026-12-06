@@ -98,7 +98,7 @@ def check_dataset(
     from collections import Counter
 
     from filinglens.evals.dataset import DatasetError, category_counts, load_dataset
-    from filinglens.evals.gold import unresolved
+    from filinglens.evals.gold import multi_section, section_mismatches, unresolved
     from filinglens.ingestion.chunker import chunk_filing
     from filinglens.ingestion.html_parser import parse_10k_html
 
@@ -122,7 +122,7 @@ def check_dataset(
             size=settings.chunk_size,
             overlap=settings.chunk_overlap,
         )
-    problems = unresolved(records, chunks_by_doc)
+    problems = unresolved(records, chunks_by_doc) + section_mismatches(records, chunks_by_doc)
     typer.echo(
         f"{dataset.name}: {len(records)} records, "
         f"{sum(len(r.gold_evidence) for r in records)} evidence quotes"
@@ -130,11 +130,13 @@ def check_dataset(
     for category, (have, target) in category_counts(records).items():
         typer.echo(f"  {category:13s} {have:3d} / {target}")
     typer.echo(f"  authors: {dict(Counter(r.author for r in records))}")
+    for record_id, sections in multi_section(records, chunks_by_doc).items():
+        typer.echo(f"  note: {record_id} quotes occur in several Items ({', '.join(sections)})")
     for problem in problems:
         typer.echo(f"PROBLEM: {problem}", err=True)
     if problems:
         raise typer.Exit(code=1)
-    typer.echo("OK: every quote is in the filing and in at least one chunk.")
+    typer.echo("OK: every quote is in the filing, in its declared section and in a chunk.")
 
 
 @app.command()

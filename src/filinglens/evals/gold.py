@@ -11,20 +11,25 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
 
 
-def gold_chunk_ids(evidence: GoldEvidence, chunks: Sequence[Chunk]) -> list[str]:
-    """ALL chunks of the same document and section whose normalised text contains the quote.
-
-    A quote can lie in the overlap of two neighbouring chunks, so there may be several; a
-    retrieval hit means that any of them is retrieved.
-    """
+def _containing(evidence: GoldEvidence, chunks: Sequence[Chunk]) -> list[Chunk]:
     quote = normalize(evidence.quote)
-    return [
-        c.chunk_id
-        for c in chunks
-        if c.doc_id == evidence.doc_id
-        and c.section == evidence.section
-        and quote in normalize(c.text)
-    ]
+    return [c for c in chunks if c.doc_id == evidence.doc_id and quote in normalize(c.text)]
+
+
+def gold_chunk_ids(evidence: GoldEvidence, chunks: Sequence[Chunk]) -> list[str]:
+    """ALL chunks of the document whose normalised text contains the quote, in any section.
+
+    The section of the evidence is only a hint for the person labeling (and is checked by
+    `section_mismatches`): the same sentence can appear in several Items, and each of those
+    chunks is equally good evidence. A quote can also lie in the overlap of two neighbouring
+    chunks. A retrieval hit means that any of them is retrieved.
+    """
+    return [c.chunk_id for c in _containing(evidence, chunks)]
+
+
+def chunk_sections(evidence: GoldEvidence, chunks: Sequence[Chunk]) -> list[str]:
+    """Sections (sorted) of the document in which the quote occurs."""
+    return sorted({c.section or "" for c in _containing(evidence, chunks)})
 
 
 def resolve_record(record: QARecord, chunks: Sequence[Chunk]) -> list[list[str]]:
@@ -33,8 +38,7 @@ def resolve_record(record: QARecord, chunks: Sequence[Chunk]) -> list[list[str]]
     for evidence, ids in zip(record.gold_evidence, resolved, strict=True):
         if not ids:
             raise LookupError(
-                f"{record.id}: no chunk of {evidence.doc_id} / {evidence.section} contains "
-                f"the quote {evidence.quote!r}"
+                f"{record.id}: no chunk of {evidence.doc_id} contains the quote {evidence.quote!r}"
             )
     return resolved
 
@@ -51,7 +55,35 @@ def unresolved(
                 problems.append(f"{record.id}: unknown document {evidence.doc_id}")
             elif not gold_chunk_ids(evidence, chunks):
                 problems.append(
-                    f"{record.id}: quote not found in {evidence.doc_id} / {evidence.section}: "
-                    f"{evidence.quote!r}"
+                    f"{record.id}: quote not found in {evidence.doc_id}: {evidence.quote!r}"
                 )
     return problems
+
+
+def section_mismatches(
+    records: Sequence[QARecord], chunks_by_doc: Mapping[str, Sequence[Chunk]]
+) -> list[str]:
+    """Evidence whose declared section does not contain the quote."""
+    problems: list[str] = []
+    for record in records:
+        for evidence in record.gold_evidence:
+            sections = chunk_sections(evidence, chunks_by_doc.get(evidence.doc_id, []))
+            if sections and evidence.section not in sections:
+                problems.append(
+                    f"{record.id}: declared section {evidence.section}, but the quote is in "
+                    f"{', '.join(sections)} of {evidence.doc_id}: {evidence.quote!r}"
+                )
+    return problems
+
+
+def multi_section(
+    records: Sequence[QARecord], chunks_by_doc: Mapping[str, Sequence[Chunk]]
+) -> dict[str, list[str]]:
+    """Records whose quotes occur in more than one Item (their gold chunks span all of them)."""
+    found: dict[str, set[str]] = {}
+    for record in records:
+        for evidence in record.gold_evidence:
+            sections = chunk_sections(evidence, chunks_by_doc.get(evidence.doc_id, []))
+            if len(sections) > 1:
+                found.setdefault(record.id, set()).update(sections)
+    return {k: sorted(v) for k, v in found.items()}

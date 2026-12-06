@@ -50,6 +50,7 @@ class QARecord(BaseModel):
     answerable: bool
     difficulty: Literal["easy", "medium", "hard"]
     author: Literal["owner", "external"] = "owner"
+    split: Literal["dev", "test"] = "dev"  # "test" is never used for tuning
 
     @model_validator(mode="after")
     def _consistent(self) -> "QARecord":

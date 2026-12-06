@@ -68,7 +68,8 @@ def test_gold_chunk_ids_returns_all_chunks_containing_the_quote() -> None:
         chunk("d", TEXT, section="Item 7"),
         chunk("e", TEXT, doc="d2"),
     ]
-    assert gold_chunk_ids(quote, chunks) == ["a", "b"]  # same doc and section only
+    # the same document only; section is a hint, so the Item 7 chunk counts too
+    assert gold_chunk_ids(quote, chunks) == ["a", "b", "d"]
 
 
 def test_whitespace_is_normalised_when_matching() -> None:
