@@ -19,6 +19,9 @@ test:
 test-all:
 	uv run pytest
 
+api:
+	uv run uvicorn filinglens.api.main:build_app --factory --host 127.0.0.1 --port 8000
+
 # Targets below are created in later increments (see docs/04-build-plan.md).
-api ui ingest eval eval-compare reindex up down:
+ui ingest eval eval-compare reindex up down:
 	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1
