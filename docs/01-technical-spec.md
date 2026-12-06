@@ -450,7 +450,7 @@ Każda zmiana promptu, modelu, chunkingu lub agenta jest mierzona na tym samym z
 
 Pytania bez odpowiedzi mają pustą listę `gold_evidence`.
 
-**Jak oznaczać:** najpierw pytanie i odpowiedź wzorcowa z raportem w ręku, potem skopiowanie dosłownego cytatu z dokumentu (`quote` ma najwyżej 120 znaków) i sprawdzenie narzędziem pomocniczym, które fragmenty go zawierają. Oznaczenie dowodem zastępuje przybliżanie trafności słowami kluczowymi. 10 pytań oznacz dwukrotnie w odstępie tygodnia i sprawdź zgodność z samym sobą.
+**Jak oznaczać:** najpierw pytanie i odpowiedź wzorcowa z raportem w ręku, potem skopiowanie dosłownego cytatu z dokumentu (`quote` ma najwyżej 120 znaków) i sprawdzenie narzędziem pomocniczym, które fragmenty go zawierają. Oznaczenie dowodem zastępuje przybliżanie trafności słowami kluczowymi. 10 pytań oznacz dwukrotnie następnego dnia i sprawdź zgodność z samym sobą.
 
 **Zbiór zamrożony:** po oznaczeniu `qa_v1` się nie zmienia. Nowe pytania trafiają do `qa_v2`, a wyniki zawsze podajemy z wersją zbioru. Odkładamy 20 pytań jako zbiór testowy, którego nie używamy przy strojeniu.
 
@@ -576,7 +576,7 @@ Pracujemy w modelu trunk-based: `main` zawsze działa i przechodzi CI, a każda 
 | `eval/<opis>` | Eksperyment ewaluacyjny (chunking, model, prompt) | `eval/chunk-size-600` |
 | `docs/`, `chore/`, `refactor/`, `test/` | Dokumentacja, narzędzia, refaktor, testy | `chore/pre-commit` |
 
-Gałąź żyje 1–3 dni. Merge przez **squash**, żeby historia `main` miała jeden czytelny commit na zmianę.
+Gałąź żyje do jednego dnia roboczego. Merge przez **squash**, żeby historia `main` miała jeden czytelny commit na zmianę.
 
 ### 12.2 Commity (Conventional Commits)
 
@@ -724,7 +724,7 @@ Największe ryzyko projektu to nie technologia, tylko zbudowanie agenta przed rz
 | Ryzyko | Skutek | Ograniczenie ryzyka |
 | --- | --- | --- |
 | Agent jest droższy i wolniejszy od wersji bazowej bez poprawy jakości | Złożoność bez korzyści | Porównanie z `baseline` na tym samym zbiorze; agent wchodzi do 1.0 tylko przy poprawie correctness lub pokrycia |
-| Oznaczanie 100 pytań zajmuje dużo czasu | Opóźnienie etapu 3 | 10 pytań dziennie; narzędzie pomocnicze do wyszukania i sprawdzenia dowodów (`gold_evidence`) |
+| Czas przeglądu zbioru pytań przez właściciela | Opóźnienie etapu 3 | Pytania przygotowują zewnętrzne sesje, a właściciel je tylko przegląda; narzędzie pomocnicze do wyszukania i sprawdzenia dowodów (`gold_evidence`) |
 | Sędzia LLM jest pobłażliwy | Zawyżone metryki | Sędzia innej rodziny + kalibracja na 30 ręcznych ocenach |
 | Zmiany API lub cen dostawcy | Awaria lub wzrost kosztów | Warstwa LiteLLM, zapasowy model, koszt w każdym trace |
 | Tabele w PDF parsowane błędnie | Złe liczby | Liczby z XBRL przez `get_financial_table`, nie z tekstu PDF |
