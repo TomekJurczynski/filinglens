@@ -27,6 +27,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["docs", "data"]  # docs hold Markdown with sample code; they are not ruff targets
+force-exclude = true
 src = ["src", "tests", "evals", "scripts"]
 
 [tool.ruff.lint]
