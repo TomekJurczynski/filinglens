@@ -78,21 +78,6 @@ Obserwacje z sześciu raportów z [data-sources.md](data-sources.md), do wykorzy
 - **Elementy w linii a odstępy:** `ix:nonFraction`, `ix:nonNumeric`, `span` i podobne elementy nie mogą wprowadzać spacji. W źródle jest `$<ix:nonFraction>100</ix:nonFraction>&#160;million`, czyli tekst ma brzmieć „$100 million”, a nie „$ 100 million”. Zamiana każdego znacznika na spację psuje 6 z 65 cytatów z `qa_draft.jsonl`. Spacją rozdzielamy dopiero elementy blokowe (`p`, `div`, `tr`, `td`).
 - **Zagnieżdżone znaczniki `ix:`:** wartość pola `dei` może zawierać w sobie inny element `ix:nonNumeric` (np. `dei:DocumentPeriodEndDate` w raporcie Walmarta obejmuje `dei:CurrentFiscalYearEndDate`). Tekst pola trzeba składać ze wszystkich elementów potomnych.
 
-## Do ustalenia w etapie 1
+## Format tabel (ustalony w 2.1)
 
-### Cytaty-wiersze tabel
-
-Table-row quotes: normalize once the HTML parser (stage 1) defines table text format.
-
-6 cytatów w `evals/datasets/qa_draft.jsonl` to wiersze tabel zapisane z `|` między komórkami. Format zostawiamy bez zmian do czasu, aż parser HTML (etap 1) określi, jak tabela trafia do tekstu fragmentu.
-
-| Pytanie | Dokument | Cytat |
-| --- | --- | --- |
-| q002 | wmt_10-K_2026 | `Operating income \| 29,825 \| 29,348 \| 27,012 \|` |
-| q003 | wmt_10-K_2026 | `Balances as of January 31, 2026 \| $ \| 3,542 \| $ \| 34,624 \| $ \| 38,166 \|` |
-| q003 | wmt_10-K_2026 | `Thereafter \| 23,255 \|` |
-| q021 | wmt_10-K_2026 | `Operating income \| $ \| 5,103 \| $ \| 5,501 \| $ \| 4,909 \|` |
-| q023 | wmt_10-K_2026 | `Total Capital Expenditures \| $ \| 26,642 \|` |
-| q028 | wmt_10-K_2026 | `Operating income \| 29,825 \| 29,348 \| 27,012 \|` |
-
-Obserwacja, nie decyzja: te cytaty odpowiadają zapisowi „każda komórka `<td>` kończy się ` | `”, łącznie z osobnymi komórkami dla `$`. Czy parser tak zapisze tabele, rozstrzyga etap 1. Gdy format się zmieni, cytaty trzeba przepisać, a runner (3.x) zgłosi je jako błąd, bo żaden fragment ich nie zawiera.
+Parser zapisuje tabelę jako jeden akapit, w którym każdy wiersz to niepuste komórki, a po każdej komórce stoi ` |`, np. `Operating income | $ | 29,825 | $ | 29,348 |`. Komórki ze znakiem `$` lub `%` zostają osobno, tak jak w raporcie, a puste komórki są pomijane. Dzięki temu 6 cytatów-wierszy z `qa_draft.jsonl` (q002, q003 ×2, q021, q023, q028) pasuje do wyjścia parsera bez zmian, a test lokalny `tests/integration/test_gold_evidence_local.py` sprawdza wszystkie 65 cytatów na prawdziwych plikach.

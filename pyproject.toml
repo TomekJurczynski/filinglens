@@ -57,6 +57,7 @@ markers = [
     "slow: slow tests, skipped by the pre-push hook",
     "e2e: end-to-end tests, not run in CI by default",
     "llm: tests that call a real LLM (cost money)",
+    "local: tests that need the downloaded filings in data/raw (not in the repository)",
 ]
 
 [tool.coverage.run]
