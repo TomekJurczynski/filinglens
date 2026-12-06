@@ -30,6 +30,7 @@ When documents disagree, precedence is: `03` → `04` → `01`. The docs are wri
 
 - Allowed without asking: push feature branches, open PRs with `gh`, squash-merge a PR whose checks are green.
 - Never push to `main` directly, never force push, never use `--no-verify`, never delete branches that are not merged.
+- Stage 0 commits were pushed to `main` directly as a one-time exception approved by the owner; from stage 1 on, every change reaches `main` through a PR.
 - Never change repository, account, organization or global git settings.
 - Increment 1.2 (making the repository public and enabling branch protection) needs the owner's explicit approval: stop and ask.
 
