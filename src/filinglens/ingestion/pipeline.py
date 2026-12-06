@@ -7,10 +7,11 @@ from pathlib import Path
 
 from filinglens.core.interfaces import VectorStore
 from filinglens.core.schemas import Chunk
-from filinglens.ingestion.chunker import chunk_filing
+from filinglens.ingestion.chunker import chunk_filing, chunk_pdf
 from filinglens.ingestion.embeddings import Embedder
 from filinglens.ingestion.html_parser import parse_10k_html
 from filinglens.ingestion.manifest import CompanyEntry, Manifest
+from filinglens.ingestion.pdf_parser import parse_pdf
 
 # The three companies of the project; any other ticker falls back to its lower-case form.
 KNOWN_COMPANIES = {"AAPL": "apple", "WMT": "walmart", "COST": "costco"}
@@ -37,6 +38,77 @@ def embed_in_batches(
     return vectors
 
 
+def _index(
+    store: VectorStore, embedder: Embedder, doc_id: str, chunks: list[Chunk], batch_size: int
+) -> None:
+    """Replace the chunks of a document: nothing is duplicated and no stale chunk stays."""
+    embeddings = embed_in_batches(embedder, [c.text for c in chunks], batch_size)
+    store.delete_document(doc_id)
+    store.upsert(chunks, embeddings)
+
+
+def ingest_html_text(
+    html: str,
+    *,
+    doc_id: str,
+    ticker: str,
+    form: str,
+    store: VectorStore,
+    embedder: Embedder,
+    size: int,
+    overlap: int,
+    batch_size: int,
+    expected_year: int | None = None,
+) -> IngestResult:
+    """Index one EDGAR filing given as HTML text. `expected_year`, when given, must equal the
+    fiscal year the filing declares (dei:DocumentFiscalYearFocus)."""
+    filing = parse_10k_html(html)
+    if expected_year is not None and filing.fiscal_year != expected_year:
+        raise ValueError(
+            f"fiscal_year is {expected_year}, but the filing says {filing.fiscal_year}"
+        )
+    company = company_for(ticker)
+    chunks = chunk_filing(
+        filing,
+        company=company,
+        ticker=ticker.upper(),
+        doc_id=doc_id,
+        doc_type="10-K" if form.upper() == "10-K" else "10-Q",
+        size=size,
+        overlap=overlap,
+    )
+    _index(store, embedder, doc_id, chunks, batch_size)
+    return IngestResult(doc_id, company, len(chunks))
+
+
+def ingest_pdf_file(
+    path: Path,
+    *,
+    doc_id: str,
+    ticker: str,
+    fiscal_year: int,
+    store: VectorStore,
+    embedder: Embedder,
+    size: int,
+    overlap: int,
+    batch_size: int,
+    max_pages: int,
+) -> IngestResult:
+    """Index an uploaded PDF; `doc_id` is its (sanitised) file name."""
+    company = company_for(ticker)
+    chunks = chunk_pdf(
+        parse_pdf(path, max_pages=max_pages),
+        company=company,
+        ticker=ticker.upper(),
+        doc_id=doc_id,
+        year=fiscal_year,
+        size=size,
+        overlap=overlap,
+    )
+    _index(store, embedder, doc_id, chunks, batch_size)
+    return IngestResult(doc_id, company, len(chunks))
+
+
 def ingest_html_file(
     path: Path,
     *,
@@ -46,28 +118,32 @@ def ingest_html_file(
     overlap: int,
     batch_size: int,
 ) -> IngestResult:
-    """Index one EDGAR filing named like `aapl_10-K_2025.html`. Re-ingesting replaces the
-    chunks of the document, so nothing is duplicated and no stale chunk stays behind."""
+    """Index one EDGAR filing named like `aapl_10-K_2025.html`."""
     match = _DOC_STEM.match(path.stem)
     if not match:
         raise ValueError(f"{path.name}: expected a name like aapl_10-K_2025.html")
-    ticker = match["ticker"].upper()
-    company = company_for(ticker)
-    doc_id = path.stem
-    filing = parse_10k_html(path.read_text(encoding="utf-8"))
-    chunks: list[Chunk] = chunk_filing(
-        filing,
-        company=company,
-        ticker=ticker,
-        doc_id=doc_id,
-        doc_type="10-K" if match["form"].upper() == "10-K" else "10-Q",
+    return ingest_html_text(
+        path.read_text(encoding="utf-8"),
+        doc_id=path.stem,
+        ticker=match["ticker"],
+        form=match["form"],
+        store=store,
+        embedder=embedder,
         size=size,
         overlap=overlap,
+        batch_size=batch_size,
     )
-    embeddings = embed_in_batches(embedder, [c.text for c in chunks], batch_size)
-    store.delete_document(doc_id)
-    store.upsert(chunks, embeddings)
-    return IngestResult(doc_id, company, len(chunks))
+
+
+def register_results(manifest: Manifest, results: Sequence[IngestResult]) -> None:
+    """Record ingested documents in the manifest. Each affected company's `index_version` is
+    bumped once, which invalidates its BM25 index and answer caches."""
+    for company in sorted({r.company for r in results}):
+        entry = manifest.companies.setdefault(company, CompanyEntry())
+        entry.index_version += 1
+        entry.doc_ids = sorted(
+            set(entry.doc_ids) | {r.doc_id for r in results if r.company == company}
+        )
 
 
 def ingest_folder(
@@ -78,8 +154,7 @@ def ingest_folder(
     manifest: Manifest,
     batch_size: int,
 ) -> list[IngestResult]:
-    """Ingest every *.html in the folder and record it in the manifest. Each company's
-    `index_version` is bumped once per run, which invalidates its BM25 and answer caches."""
+    """Ingest every *.html in the folder and record it in the manifest."""
     results = [
         ingest_html_file(
             path,
@@ -91,10 +166,5 @@ def ingest_folder(
         )
         for path in sorted(folder.glob("*.html"))
     ]
-    for company in sorted({r.company for r in results}):
-        entry = manifest.companies.setdefault(company, CompanyEntry())
-        entry.index_version += 1
-        entry.doc_ids = sorted(
-            set(entry.doc_ids) | {r.doc_id for r in results if r.company == company}
-        )
+    register_results(manifest, results)
     return results

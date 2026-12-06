@@ -10,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from filinglens import __version__
 from filinglens.api.deps import Deps
 from filinglens.api.errors import REQUEST_ID_HEADER, ApiError, install_error_handlers
+from filinglens.api.ingest import install_ingest_routes
 from filinglens.config import Settings, get_settings
 from filinglens.core.api_schemas import AskRequest, AskResponse, CompanyInfo
 from filinglens.core.qa import answer_question
@@ -23,6 +24,7 @@ def create_app(deps: Deps) -> FastAPI:
     settings = deps.settings
     app = FastAPI(title="FilingLens", version=__version__)
     install_error_handlers(app)
+    install_ingest_routes(app, deps)
 
     @app.middleware("http")
     async def request_id_middleware(

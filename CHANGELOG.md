@@ -20,3 +20,4 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 - Reciprocal Rank Fusion and the `hybrid` retrieval mode (vector + BM25); retrievers now return the best vector cosine separately from the fused chunks, and the relevance threshold uses it.
 - Cross-encoder reranker (pinned revision, lazy load) and the `hybrid_rerank` retrieval mode: RRF top 15 reordered by the cross-encoder, top 6 kept.
 - Citation guard: chunk ids must be evidence, quotes verified (exact or fuzzy with identical numbers), numbers in answers matched exactly against cited chunks; `/ask` reports `dropped_citations`; answers that fail the guard become `insufficient_evidence`.
+- `POST /ingest` (HTML filings and PDFs, type/size/name checks, background job) and `GET /ingest/{job_id}`; the manifest is written atomically.

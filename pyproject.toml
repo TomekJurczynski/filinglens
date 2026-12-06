@@ -16,6 +16,7 @@ dependencies = [
     "pdfplumber>=0.11.11",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
     "rank-bm25>=0.2.2",
     "rapidfuzz>=3.14.7",
     "selectolax>=1.0.2",
