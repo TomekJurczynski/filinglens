@@ -17,6 +17,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "rank-bm25>=0.2.2",
+    "rapidfuzz>=3.14.7",
     "selectolax>=1.0.2",
     "sentence-transformers>=6.3.0",
     "structlog>=26.1.0",
