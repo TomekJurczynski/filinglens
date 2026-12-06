@@ -277,6 +277,24 @@ def test_valid_answer_reports_zero_dropped_citations(indexed: Settings) -> None:
     assert body["meta"]["dropped_citations"] == 0  # type: ignore[index]
 
 
+def test_chunk_endpoint_returns_the_full_chunk(indexed: Settings) -> None:
+    chunk_id = first_chunk_id(indexed)
+    response = client(indexed).get(f"/chunks/{chunk_id}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["chunk_id"] == chunk_id
+    assert body["company"] == "mini"
+    assert len(body["text"]) > 20
+    assert body["source_label"].startswith("mini_10-K_2026, Item ")
+    assert body["year"] == 2026
+
+
+def test_unknown_chunk_is_404(indexed: Settings) -> None:
+    response = client(indexed).get("/chunks/0123456789abcdef")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "chunk_not_found"
+
+
 def test_llm_provider_down_is_a_502(indexed: Settings) -> None:
     llm = FakeLLM([rate_limit()] * 3)
     response = client(indexed, llm).post(

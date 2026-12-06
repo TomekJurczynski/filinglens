@@ -28,6 +28,10 @@ class VectorStore(Protocol):
         """Top-k chunks by cosine similarity; `score` is the cosine similarity."""
         ...
 
+    def get(self, chunk_id: str) -> Chunk | None:
+        """One chunk by id (text and metadata), or None."""
+        ...
+
     def chunks_of(self, filters: Filters) -> list[Chunk]:
         """All chunks that match the filters (the lexical index is built from these)."""
         ...

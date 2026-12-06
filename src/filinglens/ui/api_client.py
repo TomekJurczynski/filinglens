@@ -86,6 +86,10 @@ class ApiClient:
         )
         return str(response.json()["job_id"])
 
+    def chunk(self, chunk_id: str) -> dict[str, Any]:
+        chunk: dict[str, Any] = self._send("GET", f"/chunks/{chunk_id}").json()
+        return chunk
+
     def job(self, job_id: str) -> dict[str, Any]:
         job: dict[str, Any] = self._send("GET", f"/ingest/{job_id}").json()
         return job

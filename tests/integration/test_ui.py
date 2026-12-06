@@ -223,6 +223,23 @@ def test_asking_shows_the_answer_citations_periods_and_cost() -> None:
     assert DISCLAIMER in captions(at)
 
 
+def test_full_excerpt_button_loads_the_chunk() -> None:
+    at = run_app(
+        routes(
+            **{
+                "/companies": httpx.Response(200, json=COMPANIES),
+                "/ask": httpx.Response(200, json=ANSWER),
+                "/chunks/abc123": httpx.Response(200, json={"text": "WHOLE CHUNK TEXT"}),
+            }
+        )
+    )
+    at.text_area[0].set_value("Could cybersecurity incidents disrupt operations?")
+    ask_button(at).click().run()
+    assert not any("WHOLE CHUNK TEXT" in t.value for t in at.text)
+    next(b for b in at.button if b.label == "Show full excerpt").click().run()
+    assert any("WHOLE CHUNK TEXT" in t.value for t in at.text)
+
+
 def test_insufficient_evidence_gets_a_clear_warning() -> None:
     at = run_app(
         routes(

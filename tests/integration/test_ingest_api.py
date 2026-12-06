@@ -143,7 +143,7 @@ def test_oversized_file_is_413(settings: Settings) -> None:
     small = settings.model_copy(update={"max_upload_mb": 1})
     response = upload(client(small), b"a" * (2**20 + 1))
     assert response.status_code == 413
-    assert response.json()["error"]["code"] == "payload_too_large"
+    assert response.json()["error"]["code"] == "file_too_large"
     assert not (small.data_dir / "uploads").exists()  # nothing was stored
 
 

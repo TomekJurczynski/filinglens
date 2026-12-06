@@ -4,6 +4,10 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- `GET /chunks/{chunk_id}` returns the full chunk behind a citation; the UI loads it on demand. The 413 error code is `file_too_large`, as in docs/03.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
