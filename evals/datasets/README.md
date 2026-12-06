@@ -19,9 +19,9 @@ The `author` field says who wrote a record: `owner` (5 records) or `external` (2
 
 All 65 `gold_evidence` quotes were checked against `data/raw/*.html` (tags and `ix:header` removed, whitespace normalized). Every quote is found and none is longer than 120 characters. Inline elements must be joined without a space (`$<ix:nonFraction>100</ix:nonFraction>` is `$100`), otherwise 6 quotes do not match.
 
-### TODO: table-row quotes
+### Table-row quotes
 
-6 quotes are table rows written with `|` between cells (for example `Operating income | 29,825 | 29,348 | 27,012 |`): `q002`, `q003` (2), `q021`, `q023`, `q028`. Their format is intentionally left as is. Normalize them once the HTML parser (stage 1) defines the table text format. Details are in `docs/edgar-notes.md`.
+6 quotes are table rows written with `|` between cells (for example `Operating income | 29,825 | 29,348 | 27,012 |`): `q002`, `q003` (2), `q021`, `q023`, `q028`. The HTML parser (increment 2.1) writes tables in exactly this format, so the quotes match its output without changes. See "Format tabel" in `docs/edgar-notes.md`.
 
 ### `gold_chunk_ids`
 
