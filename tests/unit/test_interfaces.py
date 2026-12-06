@@ -11,6 +11,9 @@ class MemoryStore:
     def query(self, embedding: Sequence[float], k: int, filters=None) -> list[ScoredChunk]:  # type: ignore[no-untyped-def]
         return []
 
+    def chunks_of(self, filters) -> list[Chunk]:  # type: ignore[no-untyped-def]
+        return []
+
     def delete_document(self, doc_id: str) -> None: ...
 
     def count(self, filters=None) -> int:  # type: ignore[no-untyped-def]
