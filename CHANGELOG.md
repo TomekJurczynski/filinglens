@@ -4,6 +4,10 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- `eval-answers --k N`: the evidence budget per retrieval group (default `TOP_K_FINAL`, 6). Budget 10 failed its pre-registered gate 1 on faithfulness (docs/eval-history.md); the default is unchanged.
+
 ### Changed
 
 - `/compare` (prompt `compare_v2`): a company with no findings is spoken about by code only. The summary may not mention it (checked by name and ticker, otherwise replaced by a plain sentence) and the code appends "No findings for <company> in the retrieved excerpts." The prompt omits the evidence block of a company that did not pass the relevance gate.

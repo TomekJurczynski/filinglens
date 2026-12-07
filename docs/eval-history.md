@@ -403,7 +403,8 @@ noise above: correctness changed for 8 of 10 questions between runs of the same 
 | Haiku calibration, 45 rated answers (Sonnet: 0.59) | 0.04 |
 | two-step agent, gate 1, 24 questions (1 cache hit) | 0.41 |
 | context prefix (b), 80 dev questions, company scopes (14 cache hits) | 1.02 |
-| **total so far (v3 era)** | **11.21** |
+| evidence budget 10, gate 1, 24 questions (3 cache hits) | 0.46 |
+| **total so far (v3 era)** | **11.67** |
 
 The ladder runs (rungs 1 and 2, about 1.2 each) stopped at the first judge call: the Anthropic
 credit balance was exhausted again (no money was spent on them).
@@ -828,3 +829,61 @@ still have none at k = 15. The gain flattens: most of it is between 6 and 10. Wh
 not show: whether the added chunks change the answers (they were not generated or judged), and the
 context grows by 2.5 times at k = 15 with the same 15-candidate pool. The default budget is not
 changed.
+
+## Pre-registered: evidence budget 10 per company, gate 1 (decided 2026-12-07, before any run)
+
+Motivation: the failure analysis (30 of 34 imperfect answers retrieval-limited) and the free
+coverage diagnostic (mean gold coverage of the context 0.289 to 0.416 for multi_hop + comparison
+when the per-company budget goes from 6 to 10).
+
+- **Variant:** per-company evidence budget 10 (`--k 10`, the option was added to `eval-answers`;
+  `TOP_K_FINAL` is the same setting for the API). The default stays 6 whatever the result.
+- **Gate 1:** only the 24 multi_hop + comparison dev questions, rung 1 (`--scoping company`),
+  `qa_v4` + facts, Sonnet v3 judge, judge budget cap 0.6 USD. Reference: the cached rung 1 run
+  on the same 24 questions (`dev-qa-v4-company-scopes`, k = 6; the judge cache serves unchanged
+  answers, so a changed answer is the only thing that is judged again).
+- **Proceed to the full 80 only if all three hold on the 24:**
+  1. paired correctness wins >= 1.5 x losses against rung 1;
+  2. binary faithfulness is not lower than rung 1 by more than 3 percentage points;
+  3. generator cost per question <= 2 x rung 1.
+- **Otherwise:** record a negative result and keep the default 6. The full 80 are not run
+  without the owner's decision either way.
+- **Also reported:** prompt and completion tokens and cost per question, false refusals (and
+  missed refusals), and the number of questions saved if the run stops (credit or auth error:
+  stop at once; the journal and the judge cache allow a resume).
+
+## Evidence budget 10, gate 1 (2026-12-07): the rule fails on faithfulness
+
+24 dev questions (16 multi_hop, 8 comparison), rung 1 (`--scoping company`), `qa_v4` + facts,
+`--k 10`, judge v3 (Sonnet). Generator 0.051 USD, judge 0.460 USD (cap 0.6), no error and no
+credit stop. Reference: the saved rung 1 run, k = 6, on the same 24.
+
+| | k = 6 (rung 1) | k = 10 |
+|---|---|---|
+| correctness | 0.354 | 0.458 |
+| multi_hop / comparison | 0.375 / 0.313 | 0.500 / 0.375 |
+| binary faithfulness (judged answers) | 77.3% (17 of 22) | **69.6% (16 of 23)** |
+| refusals of answerable questions | 3 | 1 |
+| missed refusals | 0 | 0 |
+| prompt tokens per question | n/a (not recorded in the saved run) | 4,753 |
+| completion tokens per question | n/a | 797 |
+| generator cost per question (USD) | 0.00181 | 0.00213 (1.18 x) |
+| judge cost per question (USD) | 0.0159 | 0.0192 (1.21 x) |
+
+Pre-registered conditions: (1) paired correctness **4 wins / 1 loss / 19 ties** (needed
+wins >= 1.5 x losses): passed. (3) cost per question 1.18 x (needed <= 2 x): passed.
+(2) binary faithfulness 7.7 points **lower** (needed not lower by more than 3): **failed**. The
+gate is not passed, so the full 80 are not run and the default stays 6.
+
+Wins: q018 (0 to 1), q019 (0 to 1), q093 and q098 (0.5 to 1); loss: q061 (1 to 0.5). Two
+false refusals fewer (q005, q092 now answer; q036 still refuses). The faithfulness losses are
+q005, q021, q057 and q100 (all perfect before) against gains at q018, q019 and q052; with 22 and
+23 judged answers one answer moves the rate by about 4.5 points, so the faithfulness gap is
+seven answers against five and is within what the noise measured earlier (one seed) can produce;
+it is still the rule that was written down. A reading, not a measurement: with more chunks the
+model writes more claims, and the judge checks each against the retrieved text, so more
+claims mean more chances for one unsupported one.
+
+Decision per the rule: negative result, `TOP_K_FINAL` stays 6. The correctness signal (0.354 to
+0.458, 4 to 1) is the strongest sign of improvement from any retrieval-side change so far, so the
+owner may choose to override or to rerun gate 1 with another seed; that is not done here.

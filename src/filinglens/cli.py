@@ -281,6 +281,13 @@ def eval_answers(
             "company named in the question; document: one group per company and fiscal year"
         ),
     ] = "oracle",
+    k: Annotated[
+        int | None,
+        typer.Option(
+            help="Evidence budget: chunks per retrieval group (company or document). "
+            "Default: TOP_K_FINAL (6)"
+        ),
+    ] = None,
 ) -> None:
     """Answer the questions with the real pipeline and judge the answers. COSTS MONEY.
 
@@ -306,6 +313,10 @@ def eval_answers(
         typer.echo("The test split is not used for tuning. Pass --final.", err=True)
         raise typer.Exit(code=2)
     settings = _settings()
+    budget = k if k is not None else settings.top_k_final
+    if budget < 1:
+        typer.echo("--k must be at least 1.", err=True)
+        raise typer.Exit(code=2)
     if not settings.llm_model or (judge and not settings.judge_model):
         typer.echo("LLM_MODEL (and JUDGE_MODEL for judging) must be set in .env.", err=True)
         raise typer.Exit(code=2)
@@ -395,7 +406,7 @@ def eval_answers(
         generator,
         judge_llm,
         mode=settings.retrieval_mode,
-        k=settings.top_k_final,
+        k=budget,
         min_relevance=settings.min_relevance_score,
         on_result=show,
         facts_of=(lambda company: deps.facts_for(manifest, company)) if facts else None,
@@ -415,7 +426,7 @@ def eval_answers(
             "generator": generator.model,
             "judge": judge_llm.model if judge_llm else "",
             "mode": settings.retrieval_mode,
-            "k": settings.top_k_final,
+            "k": budget,
             "min_relevance": settings.min_relevance_score,
             "facts": facts,
             "scoping": scoping,
