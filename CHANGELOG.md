@@ -4,6 +4,21 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- Request tracing (ADR 0009): `/ask` and `/report` write one JSON line per request to `<DATA_DIR>/traces/<date>.jsonl` with stages (retrieval, synthesis, guard; per area for a report), latency, tokens, cost, chunk ids and the guard outcome; responses carry `X-Cost-USD` and `X-Trace-Id`. No texts or secrets unless `TRACE_DEBUG`, and secrets are redacted even then. Optional Langfuse exporter over HTTPS (off by default, no SDK, no Docker).
+- Judge hardening: a disk cache of judge answers (a re-run of unchanged answers costs nothing), a separate judge budget (`--judge-budget`, default 1.5 USD), and an immediate stop with a resume hint on credit or key errors; `--judge-model` for `judge-rejudge` and `rejudge-run`.
+- Question-derived retrieval scoping (`--scoping company|document`), the qa_v4 prompt and report_v2, derived XBRL values (total debt, year-over-year changes) and citations of the facts block (ADR 0007).
+- The agent (LangGraph, verified verdicts per unit, stop condition in code) and the two-step agent, kept as documented experiments (ADR 0008: per-company retrieval is the product).
+- Experimental ingestion flags `--table-headers` and `--context-prefix` (off by default, results in docs/eval-history.md), `scripts/relevance_distribution.py`, `scripts/failure_analysis.py`.
+
+### Changed
+
+- Judge v3: claim-level faithfulness against the full text of the retrieved chunks, a binary "faithful" label, and results that keep the evidence they were judged on.
+- The relevance threshold margin is documented (docs/eval-history.md, `config.py`); the value 0.63 is unchanged.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
