@@ -64,6 +64,7 @@ class FakeLLM(LiteLLMClient):
 
     def __init__(self, script: "list[str | Exception]", model: str = "fake/llm", **kwargs: Any):
         self.fake = FakeCompletion(script)
+        kwargs.setdefault("rate_limit_attempts", kwargs.get("max_retries", 3))
         super().__init__(
             model,
             completion=self.fake,

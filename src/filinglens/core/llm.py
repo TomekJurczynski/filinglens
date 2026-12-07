@@ -21,7 +21,6 @@ from tenacity import (
     RetryError,
     Retrying,
     retry_if_exception_type,
-    stop_after_attempt,
     wait_exponential_jitter,
 )
 from tenacity.wait import wait_base
@@ -38,6 +37,34 @@ RETRYABLE: tuple[type[Exception], ...] = (
     APIConnectionError,
 )
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+# Groq and others say how long to wait: "Please try again in 21.87s" or "in 1m5.2s" or "in 350ms"
+_RETRY_HINT = re.compile(r"try again in (?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?", re.IGNORECASE)
+RATE_LIMIT_ATTEMPTS = 8  # per-minute token limits need patience, other errors do not
+MAX_HINTED_WAIT_S = 75.0
+
+
+def retry_after_seconds(message: str) -> float | None:
+    """The wait a provider asks for in a rate-limit message, or None when it names none."""
+    found = _RETRY_HINT.search(message)
+    if not found or not (found.group(1) or found.group(2)):
+        return None
+    minutes = float(found.group(1) or 0)
+    amount = float(found.group(2) or 0)
+    return minutes * 60 + (amount / 1000 if found.group(3) == "ms" else amount)
+
+
+class HintedWait(wait_base):
+    """Waits as long as the provider asks (plus a second) after a rate limit, else backs off."""
+
+    def __init__(self, fallback: wait_base) -> None:
+        self._fallback = fallback
+
+    def __call__(self, retry_state: Any) -> float:
+        error = retry_state.outcome.exception() if retry_state.outcome else None
+        hint = retry_after_seconds(str(error)) if isinstance(error, RateLimitError) else None
+        if hint is None:
+            return float(self._fallback(retry_state))
+        return min(hint + 1.0, MAX_HINTED_WAIT_S)
 
 
 class LLMUnavailableError(RuntimeError):
@@ -79,6 +106,7 @@ class LiteLLMClient:
         api_keys: dict[str, str] | None = None,
         timeout_s: float = 60,
         max_retries: int = 3,
+        rate_limit_attempts: int = RATE_LIMIT_ATTEMPTS,
         completion: Callable[..., Any] = litellm.completion,
         cost_of: Callable[[str, int, int], float] = cost_usd,
         wait: wait_base | None = None,
@@ -91,9 +119,12 @@ class LiteLLMClient:
         self.api_keys = api_keys or {}  # provider prefix ("groq") -> key; never logged
         self.timeout_s = timeout_s
         self.max_retries = max_retries
+        self.rate_limit_attempts = rate_limit_attempts
         self._completion = completion
         self._cost_of = cost_of
-        self._wait = wait if wait is not None else wait_exponential_jitter(initial=1, max=20)
+        self._wait = (
+            wait if wait is not None else HintedWait(wait_exponential_jitter(initial=1, max=20))
+        )
         self.total_cost_usd = 0.0
 
     @classmethod
@@ -135,6 +166,11 @@ class LiteLLMClient:
 
     # --- plain completion ---------------------------------------------------------------
 
+    def _stop(self, retry_state: Any) -> bool:
+        error = retry_state.outcome.exception() if retry_state.outcome else None
+        limit = self.rate_limit_attempts if isinstance(error, RateLimitError) else self.max_retries
+        return bool(retry_state.attempt_number >= limit)
+
     def _call(self, model: str, messages: Sequence[Message]) -> Any:
         self._check_budget()
         options: dict[str, Any] = {}
@@ -147,7 +183,7 @@ class LiteLLMClient:
             options["api_key"] = key
         retrying = Retrying(
             retry=retry_if_exception_type(RETRYABLE),
-            stop=stop_after_attempt(self.max_retries),
+            stop=self._stop,
             wait=self._wait,
             reraise=False,
         )

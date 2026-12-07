@@ -285,6 +285,7 @@ def eval_answers(
     judge_llm = (
         LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost) if judge else None
     )
+    started_at = git_state()  # recorded in the result: the run may outlast later commits
     typer.echo(f"{len(records)} questions, generator {generator.model}, cap ${max_cost:.2f}")
 
     def show(result: "AnswerResult") -> None:
@@ -319,10 +320,11 @@ def eval_answers(
             "requested": len(records),
         },
         tag=tag,
+        git=started_at,
     )
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d")
-    name = f"{stamp}_{git_state()['commit']}_answers{'_' + tag if tag else ''}"
+    name = f"{stamp}_{started_at['commit']}_answers{'_' + tag if tag else ''}"
     (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")
     typer.echo(answers_markdown(document))

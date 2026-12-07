@@ -26,6 +26,7 @@ def rate_limit() -> RateLimitError:
 
 def client(script: list[str | Exception], **kwargs: object) -> tuple[LiteLLMClient, FakeCompletion]:
     fake = FakeCompletion(script)
+    kwargs.setdefault("rate_limit_attempts", kwargs.get("max_retries", 3))
     llm = LiteLLMClient(
         "fake/llm",
         completion=fake,
@@ -206,3 +207,37 @@ def test_api_key_is_passed_explicitly_by_provider() -> None:
     llm.api_keys = {}
     llm.complete(USER)
     assert "api_key" not in fake.calls[1]
+
+
+def test_retry_hint_is_read_from_the_provider_message() -> None:
+    from filinglens.core.llm import retry_after_seconds
+
+    assert retry_after_seconds("Limit 8000. Please try again in 21.87s. Need more?") == 21.87
+    assert retry_after_seconds("Please try again in 1m5.2s.") == pytest.approx(65.2)
+    assert retry_after_seconds("Please try again in 350ms") == pytest.approx(0.35)
+    assert retry_after_seconds("slow down") is None
+
+
+def test_rate_limit_waits_as_long_as_the_provider_asks() -> None:
+    from tenacity import RetryCallState
+
+    from filinglens.core.llm import HintedWait
+
+    waiter = HintedWait(wait_none())
+
+    def state(error: Exception) -> RetryCallState:
+        call = RetryCallState(retry_object=None, fn=None, args=(), kwargs={})  # type: ignore[arg-type]
+        call.set_exception((type(error), error, None))  # type: ignore[arg-type]
+        return call
+
+    hinted = RateLimitError("Please try again in 10s", llm_provider="fake", model="fake/llm")
+    assert waiter(state(hinted)) == 11.0
+    assert waiter(state(rate_limit())) == 0  # no hint: the fallback backoff
+    huge = RateLimitError("Please try again in 9m", llm_provider="fake", model="fake/llm")
+    assert waiter(state(huge)) == 75.0  # never waits longer than the cap
+
+
+def test_rate_limits_get_more_attempts_than_other_errors() -> None:
+    llm, fake = client([rate_limit()] * 4 + ["finally"], max_retries=2, rate_limit_attempts=5)
+    assert llm.complete(USER).text == "finally"
+    assert len(fake.calls) == 5

@@ -207,3 +207,12 @@ def test_summary_pools_citations_and_splits_refusal_errors() -> None:
     assert summary["refusal_accuracy"] == 0.5
     assert summary["missed_refusal_rate"] == 1.0 and summary["false_refusal_rate"] == 0.0
     assert summary["citation_validity"] == 1.0
+
+
+def test_a_model_quote_longer_than_300_characters_is_cut_not_rejected() -> None:
+    from filinglens.core.qa import QAOutput
+
+    long_quote = "Tariffs on imported goods cost Walmart " + "x" * 400
+    output = QAOutput.model_validate_json(gen("a", [("w1", long_quote)]))
+    assert len(output.citations[0].quote) == 300
+    assert long_quote.startswith(output.citations[0].quote)  # still a verbatim prefix
