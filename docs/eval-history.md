@@ -398,7 +398,10 @@ noise above: correctness changed for 8 of 10 questions between runs of the same 
 | agent runs with judging: 32 questions x 2 (0.77 + 0.73), 10 questions x 2 (0.23 + 0.28) | 2.01 |
 | generator variance test, 10 questions x 4 runs with judging | 0.66 |
 | new baseline qa_v4, 80 dev questions, oracle scopes | 1.19 |
-| **total so far (v3 era)** | **7.45** |
+| ladder rung 1 (company scopes), 80 dev questions | 1.12 |
+| ladder rung 2 (document scopes), 80 dev questions (8 cache hits) | 1.17 |
+| Haiku calibration, 45 rated answers (Sonnet: 0.59) | 0.04 |
+| **total so far (v3 era)** | **9.78** |
 
 The ladder runs (rungs 1 and 2, about 1.2 each) stopped at the first judge call: the Anthropic
 credit balance was exhausted again (no money was spent on them).
@@ -457,3 +460,50 @@ The product does not know that. A fair ladder derives the scopes from the questi
 (`core/scoping.py`, `eval-answers --scoping company|document`); the ladder in the pre-registered
 section is run that way. The oracle numbers stay as a reference (an upper bound for retrieval
 scoping).
+
+## The ladder, rungs 1 and 2 (2026-12-07, derived scopes, judge v3 = Sonnet)
+
+80 dev questions, gpt-oss-120b, `qa_v4` + facts + derived values + full guard on refusals; the
+only difference between the rows is how retrieval is scoped (`core/scoping.py`, from the question
+text and the indexed years, not from the dataset record). Generator 0.13-0.14 USD per run.
+
+| run | correctness | faithfulness (fraction) | binary faithful | refusal acc. | false refusal | missed refusal | wrong answers |
+|---|---|---|---|---|---|---|---|
+| oracle scopes (reference, upper bound) | 0.762 | 0.958 | 84.4% (n=64) | 0.900 | 0.104 | 0.077 | 1 |
+| rung 1: company scopes | 0.700 | 0.941 | 85.1% (n=67) | 0.925 | 0.075 | 0.077 | 1 |
+| rung 2: document scopes | 0.700 | 0.924 | 77.9% (n=68) | 0.875 | 0.119 | 0.154 | 2 |
+
+Paired per-question correctness (win = higher score in the second run, ties not counted):
+
+| comparison | wins | losses | ties |
+|---|---|---|---|
+| rung 1 vs oracle | 4 | 15 | 61 |
+| rung 2 vs oracle | 4 | 11 | 65 |
+| rung 2 vs rung 1 | 7 | 6 | 67 |
+
+What it says. (1) Taking the oracle away costs about 0.06 correctness, concentrated in multi_hop
+(0.375 company scopes) and comparison (0.31): the realistic baseline is 0.70, not 0.76. (2) The
+per-document rung does not beat per-company scoping on aggregate: correctness is equal, 7 wins and
+6 losses is noise, the binary faithfulness is 7 points lower and the missed-refusal rate doubled
+(0.077 to 0.154, two unanswerable questions answered). It helps multi_hop slightly (0.375 to 0.406)
+and comparison (0.31 to 0.375) and lowers the refusal accuracy of numeric questions (0.94 to 0.81). Within the run-to-run
+noise measured above, rung 2 is not shown to be better than rung 1. (3) Cost per question
+(generator) is the same, 0.0016-0.0017 USD; the judge dominates (0.014-0.015 USD per question).
+No judge error, no budget stop, no credit stop in either run.
+
+Reference for the pre-registered rule: the agent (rung 3) must beat **rung 2** (0.700, 77.9%,
+0.0017 USD per question for generation) on the same 80 questions with wins >= 1.5 x losses.
+
+### Haiku as judge, calibration on the 45 rated answers (judge v3 prompt, cap 0.5 USD)
+
+| judge | correctness exact (30 / 15) | faithfulness (n=14 / 15) | overall (30 / 15) | cost |
+|---|---|---|---|---|
+| Sonnet 5.5 | 93% / 93% | 86% / 87% | 90% / 90% | 0.59 USD |
+| Haiku 5.5 | 97% / 80% | 79% / 80% | 88% / 80% | 0.037 USD |
+
+Haiku is about 16 times cheaper. Correctness agreement is similar in the first set and worse in
+the second (three halves scored 0 or 1); faithfulness agreement is 7 points lower over the 29
+answers (23 against 25 matches; the gap is two answers, so small-sample noise is possible) and
+its errors go both ways (3 too lenient, 3 too strict). The rule "within about 5 points" is not met
+on faithfulness, so Haiku is not proposed for iteration; the default judge stays Sonnet. Same
+caveat as before: these 45 answers were used to tune the prompt.
