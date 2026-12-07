@@ -26,7 +26,7 @@ from tenacity import (
 )
 from tenacity.wait import wait_base
 
-from filinglens.config import Settings
+from filinglens.config import Settings, cost_usd
 from filinglens.core.interfaces import LLMResponse, Message, T
 
 # Errors worth retrying: the provider is slow or overloaded, not the request is wrong.
@@ -44,6 +44,10 @@ class LLMUnavailableError(RuntimeError):
     """The provider did not answer after the retries (API code `llm_unavailable`)."""
 
 
+class BudgetExceededError(RuntimeError):
+    """The hard cost cap of this client was reached; no further call is made."""
+
+
 class LLMInvalidOutputError(RuntimeError):
     """The model returned invalid JSON twice (API code `llm_invalid_output`)."""
 
@@ -57,22 +61,34 @@ def parse_json_object(text: str, schema: type[T]) -> T:
     return schema.model_validate(json.loads(_FENCE.sub("", text.strip())))
 
 
+def _api_keys(settings: Settings) -> dict[str, str]:
+    """Keys come from Settings (the only reader of .env) and are passed to LiteLLM explicitly."""
+    keys = {"groq": settings.groq_api_key, "anthropic": settings.anthropic_api_key}
+    return {provider: key for provider, key in keys.items() if key}
+
+
 class LiteLLMClient:
     def __init__(
         self,
         model: str,
         *,
         fallback_model: str = "",
-        temperature: float = 0.0,
+        temperature: float | None = 0.0,
+        max_output_tokens: int | None = None,
+        max_cost_usd: float | None = None,
+        api_keys: dict[str, str] | None = None,
         timeout_s: float = 60,
         max_retries: int = 3,
         completion: Callable[..., Any] = litellm.completion,
-        cost_of: Callable[[Any], float] = litellm.completion_cost,
+        cost_of: Callable[[str, int, int], float] = cost_usd,
         wait: wait_base | None = None,
     ) -> None:
         self.model = model
         self.fallback_model = fallback_model
-        self.temperature = temperature
+        self.temperature = temperature  # None: not sent (some models accept only the default)
+        self.max_output_tokens = max_output_tokens
+        self.max_cost_usd = max_cost_usd  # hard cap on total_cost_usd; None = no cap
+        self.api_keys = api_keys or {}  # provider prefix ("groq") -> key; never logged
         self.timeout_s = timeout_s
         self.max_retries = max_retries
         self._completion = completion
@@ -81,18 +97,54 @@ class LiteLLMClient:
         self.total_cost_usd = 0.0
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "LiteLLMClient":
+    def from_settings(
+        cls, settings: Settings, *, max_cost_usd: float | None = None
+    ) -> "LiteLLMClient":
         return cls(
             settings.llm_model,
             fallback_model=settings.llm_fallback_model,
             temperature=settings.llm_temperature,
+            max_output_tokens=settings.llm_max_output_tokens,
+            max_cost_usd=max_cost_usd,
+            api_keys=_api_keys(settings),
             timeout_s=settings.llm_timeout_s,
             max_retries=settings.llm_max_retries,
         )
 
+    @classmethod
+    def judge_from_settings(
+        cls, settings: Settings, *, max_cost_usd: float | None = None
+    ) -> "LiteLLMClient":
+        """Client for the judge model. Temperature is not sent: Claude Sonnet 5.5 rejects any
+        non-default value with a 400. No fallback, so a run is never mixed across judges."""
+        return cls(
+            settings.judge_model,
+            temperature=None,
+            max_output_tokens=settings.llm_max_output_tokens,
+            max_cost_usd=max_cost_usd,
+            api_keys=_api_keys(settings),
+            timeout_s=settings.llm_timeout_s,
+            max_retries=settings.llm_max_retries,
+        )
+
+    def _check_budget(self) -> None:
+        if self.max_cost_usd is not None and self.total_cost_usd >= self.max_cost_usd:
+            raise BudgetExceededError(
+                f"Cost cap reached: ${self.total_cost_usd:.4f} of ${self.max_cost_usd:.2f}"
+            )
+
     # --- plain completion ---------------------------------------------------------------
 
     def _call(self, model: str, messages: Sequence[Message]) -> Any:
+        self._check_budget()
+        options: dict[str, Any] = {}
+        if self.temperature is not None:
+            options["temperature"] = self.temperature
+        if self.max_output_tokens is not None:
+            options["max_tokens"] = self.max_output_tokens
+        key = self.api_keys.get(model.split("/")[0])
+        if key:
+            options["api_key"] = key
         retrying = Retrying(
             retry=retry_if_exception_type(RETRYABLE),
             stop=stop_after_attempt(self.max_retries),
@@ -103,8 +155,8 @@ class LiteLLMClient:
             self._completion,
             model=model,
             messages=_as_dicts(messages),
-            temperature=self.temperature,
             timeout=self.timeout_s,
+            **options,
         )
 
     def complete(self, messages: Sequence[Message], *, model: str | None = None) -> LLMResponse:
@@ -122,13 +174,15 @@ class LiteLLMClient:
                 f"LLM provider did not answer after {self.max_retries} attempts"
             ) from error
         usage = getattr(raw, "usage", None)
-        cost = float(self._cost_of(raw) or 0.0)
+        prompt_tokens = getattr(usage, "prompt_tokens", 0) or 0
+        completion_tokens = getattr(usage, "completion_tokens", 0) or 0
+        cost = float(self._cost_of(chosen, prompt_tokens, completion_tokens))
         self.total_cost_usd += cost
         return LLMResponse(
             text=raw.choices[0].message.content or "",
             model=chosen,
-            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
-            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             cost_usd=cost,
         )
 

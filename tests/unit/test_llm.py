@@ -136,3 +136,73 @@ def test_from_settings_uses_the_configured_values() -> None:
         30,
         2,
     )
+
+
+def test_temperature_is_omitted_for_a_judge_that_rejects_it() -> None:
+    llm, fake = client(["ok"], temperature=None, max_output_tokens=100)
+    llm.complete(USER)
+    assert "temperature" not in fake.calls[0]
+    assert fake.calls[0]["max_tokens"] == 100
+
+
+def test_temperature_and_max_tokens_are_sent_by_default() -> None:
+    llm, fake = client(["ok"])
+    llm.complete(USER)
+    assert fake.calls[0]["temperature"] == 0.0
+    assert "max_tokens" not in fake.calls[0]
+
+
+def test_cost_cap_stops_the_next_call() -> None:
+    from filinglens.core.llm import BudgetExceededError
+
+    llm, fake = client(["a", "b", "c"], max_cost_usd=0.002)  # each call costs 0.001
+    llm.complete(USER)
+    llm.complete(USER)
+    with pytest.raises(BudgetExceededError, match="Cost cap"):
+        llm.complete(USER)
+    assert len(fake.calls) == 2  # the third call was never made
+
+
+def test_cost_comes_from_tokens_and_our_price_table() -> None:
+    from filinglens.config import UnknownModelPriceError, cost_usd
+
+    # 1M input at 2.00 + 1M output at 10.00
+    assert cost_usd("anthropic/claude-sonnet-5-5", 1_000_000, 1_000_000) == pytest.approx(12.0)
+    assert cost_usd("groq/openai/gpt-oss-120b", 3000, 1500) == pytest.approx(0.002055)
+    with pytest.raises(UnknownModelPriceError):
+        cost_usd("groq/unknown", 1, 1)
+
+
+def test_default_cost_function_ignores_litellm() -> None:
+    fake = FakeCompletion(["x"])
+    llm = LiteLLMClient("groq/openai/gpt-oss-120b", completion=fake, wait=wait_none())
+    response = llm.complete(USER)  # 10 prompt + 5 completion tokens
+    assert response.cost_usd == pytest.approx((10 * 0.33 + 5 * 0.71) / 1_000_000)
+
+
+def test_judge_client_has_no_fallback_and_no_temperature() -> None:
+    from filinglens.config import Settings
+
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        sec_user_agent="T T t@example.com",
+        llm_model="groq/openai/gpt-oss-120b",
+        llm_fallback_model="groq/openai/gpt-oss-20b",
+        judge_model="anthropic/claude-sonnet-5-5",
+    )
+    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=0.5)
+    assert (judge.model, judge.fallback_model, judge.temperature) == (
+        "anthropic/claude-sonnet-5-5",
+        "",
+        None,
+    )
+    assert judge.max_cost_usd == 0.5
+
+
+def test_api_key_is_passed_explicitly_by_provider() -> None:
+    llm, fake = client(["ok", "ok"], api_keys={"fake": "k-123"})
+    llm.complete(USER)
+    assert fake.calls[0]["api_key"] == "k-123"
+    llm.api_keys = {}
+    llm.complete(USER)
+    assert "api_key" not in fake.calls[1]

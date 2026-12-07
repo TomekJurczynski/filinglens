@@ -9,6 +9,32 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_SEC_RPS = 10  # SEC limit is 10 requests per second
 
+# Price table (USD per 1M tokens: input, output). Cost is computed from the token counts of the
+# response and THIS table, never from LiteLLM's own price list (it lags behind new models and
+# silently returns 0 for unknown ones). Keys are LiteLLM model names. Check the numbers against
+# the provider consoles before a full evaluation run; last checked: see docs/eval-history.md.
+MODEL_PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
+    "groq/openai/gpt-oss-120b": (0.33, 0.71),  # console.groq.com/docs/models
+    "groq/openai/gpt-oss-20b": (0.17, 0.36),
+    "anthropic/claude-sonnet-5-5": (2.00, 10.00),
+    "anthropic/claude-haiku-5-5": (0.10, 0.50),  # up to 100K prompt tokens
+}
+
+
+class UnknownModelPriceError(KeyError):
+    """A model that is not in MODEL_PRICES_USD_PER_MTOK was called: add its price first."""
+
+
+def cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    """Cost of one call from token counts. Unknown models fail loudly instead of costing 0."""
+    try:
+        price_in, price_out = MODEL_PRICES_USD_PER_MTOK[model]
+    except KeyError:
+        raise UnknownModelPriceError(
+            f"No price for {model!r} in config.MODEL_PRICES_USD_PER_MTOK"
+        ) from None
+    return (prompt_tokens * price_in + completion_tokens * price_out) / 1_000_000
+
 
 class ConfigError(Exception):
     """Raised at startup when the configuration is invalid; the message is meant for humans."""
@@ -28,6 +54,7 @@ class Settings(BaseSettings):
     llm_fallback_model: str = ""
     judge_model: str = ""
     llm_temperature: float = Field(0.0, ge=0.0, le=2.0)
+    llm_max_output_tokens: int = Field(4096, gt=0)  # bounds the worst-case cost of one call
     llm_timeout_s: int = Field(60, gt=0)
     llm_max_retries: int = Field(3, ge=0)
     groq_api_key: str = ""
