@@ -442,27 +442,38 @@ def eval_compare(
 CALIBRATION_DIR = Path("evals/calibration")
 
 
+def calibration_file(kind: str, name: str = "") -> Path:
+    """`sample.jsonl` / `ratings.jsonl`, or `sample_b.jsonl` for the rating set called `b`."""
+    return CALIBRATION_DIR / (f"{kind}_{name}.jsonl" if name else f"{kind}.jsonl")
+
+
 @app.command("judge-sample")
 def judge_sample(
     answers: Annotated[Path, typer.Option(help="answers.json written by eval-answers")],
     n: Annotated[int, typer.Option(help="How many answers to rate by hand")] = 30,
+    name: Annotated[str, typer.Option("--set", help="Name of the rating set (default: none)")] = "",
 ) -> None:
     """Pick the answers the owner rates by hand to calibrate the judges (dev split only)."""
     import json
 
-    from filinglens.evals.calibration import pick_sample, write_jsonl
+    from filinglens.evals.calibration import pick_sample, read_jsonl, write_jsonl
 
     document = json.loads(answers.read_text(encoding="utf-8"))
     if document["dataset"]["split"] != "dev":
         typer.echo("Calibrate on the dev split only.", err=True)
         raise typer.Exit(code=2)
-    sample = pick_sample(document["questions"], n=n)
-    write_jsonl(CALIBRATION_DIR / "sample.jsonl", sample)
+    taken = {
+        q["question_id"] for p in CALIBRATION_DIR.glob("sample*.jsonl") for q in read_jsonl(p)
+    }  # a new set never repeats an answer that was rated before
+    sample = pick_sample(document["questions"], n=n, exclude=taken)
+    write_jsonl(calibration_file("sample", name), sample)
     typer.echo(f"{len(sample)} answers saved. Next: filinglens judge-rate")
 
 
 @app.command("judge-rate")
-def judge_rate() -> None:
+def judge_rate(
+    name: Annotated[str, typer.Option("--set", help="Rating set to work on")] = "",
+) -> None:
     """Rate the sampled answers: one key for correctness, one for faithfulness. Resumable."""
     import click
 
@@ -473,8 +484,8 @@ def judge_rate() -> None:
         write_jsonl,
     )
 
-    sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
-    path = CALIBRATION_DIR / "ratings.jsonl"
+    sample = read_jsonl(calibration_file("sample", name))
+    path = calibration_file("ratings", name)
     ratings = read_jsonl(path)
     done = {r["question_id"] for r in ratings}
     todo = [q for q in sample if q["question_id"] not in done]
@@ -544,12 +555,14 @@ def judge_rejudge() -> None:
 
 
 @app.command("judge-agreement")
-def judge_agreement() -> None:
+def judge_agreement(
+    name: Annotated[str, typer.Option("--set", help="Rating set to compare")] = "",
+) -> None:
     """Compare the manual ratings with the judges (target: at least 85% agreement)."""
     from filinglens.evals.calibration import agreement, read_jsonl
 
     result = agreement(
-        read_jsonl(CALIBRATION_DIR / "ratings.jsonl"), read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+        read_jsonl(calibration_file("ratings", name)), read_jsonl(calibration_file("sample", name))
     )
     faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
     typer.echo(f"rated: {result.n}")
