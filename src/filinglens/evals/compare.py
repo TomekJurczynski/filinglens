@@ -15,6 +15,8 @@ RETRIEVAL_METRICS = ("hit@1", "hit@5", "hit@10", "mrr", "recall@5", "recall@10",
 ANSWER_METRICS = (
     "faithfulness",
     "correctness",
+    "correctness_answered",
+    "correctness_answerable",
     "refusal_accuracy",
     "false_refusal_rate",
     "missed_refusal_rate",
