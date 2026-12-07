@@ -389,7 +389,7 @@ Dla każdego ustalenia, po walidacji schematu:
 
 - `chunk_id` musi istnieć w `evidence` tego zapytania.
 - `quote` musi występować w tekście tego fragmentu (porównanie po normalizacji białych znaków; dopuszczalne podobieństwo ≥ 0,9 przez `rapidfuzz`).
-- Każda liczba w `explanation` musi występować w cytowanym fragmencie lub w wyniku `get_financial_table` (warstwy faktów), w tym wartości wyliczone przez kod i oznaczone `derived: true`. Liczb policzonych przez model guard nie akceptuje.
+- Każda liczba w `explanation` musi występować w którymkolwiek fragmencie `evidence` tego zapytania (nie tylko w cytowanym; ADR 0006) lub w wyniku `get_financial_table` (warstwy faktów), w tym wartości wyliczone przez kod i oznaczone `derived: true`. Liczb policzonych przez model guard nie akceptuje. `10-K` i `10-Ks` nie są liczbami, a liczby napisane w pytaniu użytkownika nie są twierdzeniami. Liczby, które przeszły tylko dzięki niecytowanemu fragmentowi, są zapisywane (`numbers_from_uncited`), a ewaluacja oznacza te z innej spółki lub innego roku (`number_scope_mismatch`).
 
 Rok obrotowy i data końca okresu z metadanych (`year`, `period_end`) są dozwolonymi liczbami, nawet gdy nie ma ich w cytowanym fragmencie.
 

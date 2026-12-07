@@ -24,7 +24,7 @@ from typing import Any
 import structlog
 
 from filinglens.core.api_schemas import Mode
-from filinglens.core.guards import unsupported_numbers, verify_text
+from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
 from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
 from filinglens.core.qa import (
@@ -122,7 +122,11 @@ class AnswerResult:
     dropped_citations: int = 0
     drop_reasons: list[str] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
-    numbers_in_query_evidence: list[str] = field(default_factory=list)  # would pass if relaxed
+    # numbers that passed only because an UNCITED chunk of the same evidence has them: the number
+    # -> source labels of those chunks (ADR 0006), and the numbers among them that come only from
+    # another company or fiscal year than every cited chunk (a possible wrong attribution)
+    numbers_from_uncited: dict[str, list[str]] = field(default_factory=dict)
+    number_scope_mismatch: list[str] = field(default_factory=list)
     faithfulness: float | None = None
     faithfulness_detail: str = ""
     correctness: float | None = None
@@ -183,15 +187,18 @@ def answer_one(
         evidence = {h.chunk.chunk_id: h.chunk for h in hits}
         year = max((h.chunk.year for h in hits), default=0)
         extra = [src] if (src := facts_source(", ".join(record.companies), facts, year)) else []
-        strict = verify_text(output.answer, output.citations, evidence, extra)
+        checked = verify_text(output.answer, output.citations, evidence, extra, record.question)
         result.model_citations = len(output.citations)
-        result.drop_reasons = [d.reason.value for d in strict.dropped]
-        result.unsupported_numbers = list(strict.unsupported_numbers)
-        if strict.unsupported_numbers:
-            everything = unsupported_numbers(output.answer, [*(h.chunk for h in hits), *extra])
-            result.numbers_in_query_evidence = [
-                n for n in strict.unsupported_numbers if n not in everything
-            ]
+        result.drop_reasons = [d.reason.value for d in checked.dropped]
+        result.unsupported_numbers = list(checked.unsupported_numbers)
+        cited_scopes = {
+            (evidence[c.chunk_id].company, evidence[c.chunk_id].year) for c in checked.kept
+        }
+        for number, chunk_ids in checked.numbers_from_uncited.items():
+            result.numbers_from_uncited[number] = [evidence[i].source_label for i in chunk_ids]
+            sources = {(evidence[i].company, evidence[i].year) for i in chunk_ids}
+            if cited_scopes and not sources & cited_scopes:
+                result.number_scope_mismatch.append(number)
     if judge is not None:
         correct = judge_correctness(
             judge, question=record.question, reference=record.reference_answer, answer=result.answer
@@ -396,12 +403,8 @@ def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "dropped_citations_per_answer": _mean([float(r.dropped_citations) for r in done]),
         "answers_with_dropped_citation": _mean([float(r.dropped_citations > 0) for r in done]),
         "answers_failed_on_numbers": sum(1 for r in done if r.unsupported_numbers),
-        "answers_rescued_by_query_evidence": sum(
-            1
-            for r in done
-            if r.unsupported_numbers
-            and set(r.unsupported_numbers) <= set(r.numbers_in_query_evidence)
-        ),
+        "answers_with_uncited_numbers": sum(1 for r in done if r.numbers_from_uncited),
+        "answers_with_number_scope_mismatch": sum(1 for r in done if r.number_scope_mismatch),
         "cost_usd": sum(r.generator_cost + r.judge_cost for r in done),
     }
 

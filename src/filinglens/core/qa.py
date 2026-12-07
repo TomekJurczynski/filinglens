@@ -128,7 +128,7 @@ def answer_question(
         evidence = {h.chunk.chunk_id: h.chunk for h in hits}
         year = max((h.chunk.year for h in hits), default=0)
         extra = [src] if (src := facts_source(company, facts, year)) else []
-        result = verify_text(output.answer, output.citations, evidence, extra)
+        result = verify_text(output.answer, output.citations, evidence, extra, question)
         dropped = len(result.dropped)
         for item in result.dropped:
             log.info("citation_dropped", chunk_id=item.chunk_id, reason=item.reason.value)

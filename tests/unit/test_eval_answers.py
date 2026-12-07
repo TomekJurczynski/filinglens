@@ -147,26 +147,36 @@ def test_a_dropped_citation_is_counted_with_its_reason() -> None:
     assert result.correctness is None  # no judge was given
 
 
-def test_number_in_an_uncited_chunk_of_the_same_evidence_is_reported() -> None:
+def test_number_in_an_uncited_chunk_of_the_same_evidence_passes_and_is_reported() -> None:
     answer = gen(
         "Tariffs cost $1,200 million of $713,163 million sales.",
         [("w1", "Tariffs on imported goods cost Walmart")],
     )
     [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
-    assert result.refused is True  # the guard turned the answer into insufficient_evidence
-    assert result.unsupported_numbers == ["713163"]
-    assert result.numbers_in_query_evidence == ["713163"]  # it is in w2, which was retrieved
-    summary = summarize([result])
-    assert (summary["answers_failed_on_numbers"], summary["answers_rescued_by_query_evidence"]) == (
-        1,
-        1,
-    )
+    assert result.refused is False  # 713,163 is in w2, which was retrieved for this query
+    assert result.unsupported_numbers == []
+    assert result.numbers_from_uncited == {"713163": ["walmart_10-K_2026, Item 7, para 1"]}
+    assert result.number_scope_mismatch == []  # same company and year as the cited chunk
+    assert summarize([result])["answers_with_uncited_numbers"] == 1
+
+
+def test_a_number_that_only_another_company_has_is_flagged_as_a_scope_mismatch() -> None:
+    answer = gen("Costco paid 77 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+    chunks = {**CHUNKS, "c2": chunk("c2", "Costco paid 77 million in tariffs.", "costco")}
+
+    class Both(StubRetriever):
+        def retrieve(self, query: str, **kw: object) -> Retrieval:
+            return Retrieval([ScoredChunk(chunk=c, score=1.0) for c in chunks.values()], 0.9)
+
+    [result] = run_answers([record()], Both(), FakeLLM([answer]), None, mode="vector")
+    assert result.refused is False and result.number_scope_mismatch == ["77"]
 
 
 def test_a_made_up_number_is_not_rescued() -> None:
     answer = gen("Tariffs cost $9,999 million.", [("w1", "Tariffs on imported goods cost Walmart")])
     [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
-    assert result.unsupported_numbers == ["9999"] and result.numbers_in_query_evidence == []
+    assert result.unsupported_numbers == ["9999"] and result.numbers_from_uncited == {}
+    assert result.refused is True
 
 
 def test_refusing_an_unanswerable_question_is_correct_and_needs_no_faithfulness() -> None:
@@ -228,9 +238,9 @@ def test_a_model_quote_longer_than_300_characters_is_cut_not_rejected() -> None:
 
 
 def test_facts_reach_the_prompt_the_guard_and_the_faithfulness_judge() -> None:
-    answer = gen("Revenue was 713,163 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+    answer = gen("Revenue was 888,000 million.", [("w1", "Tariffs on imported goods cost Walmart")])
     generator, judge = FakeLLM([answer]), FakeLLM(JUDGE_OK)
-    facts = {"walmart": "- revenue (Revenues), FY2026: 713,163 USD millions"}
+    facts = {"walmart": "- revenue (Revenues), FY2026: 888,000 USD millions"}
     [result] = run_answers(
         [record()],
         StubRetriever(),
@@ -240,16 +250,16 @@ def test_facts_reach_the_prompt_the_guard_and_the_faithfulness_judge() -> None:
         facts_of=lambda company: facts.get(company, ""),
     )
     prompt = generator.calls[0]["messages"][-1]["content"]  # type: ignore[index]
-    assert "Company: walmart" in prompt and "713,163 USD millions" in prompt
+    assert "Company: walmart" in prompt and "888,000 USD millions" in prompt
     assert result.refused is False and result.unsupported_numbers == []  # the guard saw the facts
     judged = judge.calls[1]["messages"][-1]["content"]  # type: ignore[index]  # faithfulness call
-    assert "<facts>" in judged and "713,163" in judged
+    assert "<facts>" in judged and "888,000" in judged
 
 
-def test_without_facts_the_same_answer_fails_the_number_rule() -> None:
-    answer = gen("Revenue was 713,163 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+def test_without_facts_a_number_that_no_chunk_has_fails_the_number_rule() -> None:
+    answer = gen("Revenue was 888,000 million.", [("w1", "Tariffs on imported goods cost Walmart")])
     [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
-    assert result.refused is True and result.unsupported_numbers == ["713163"]
+    assert result.refused is True and result.unsupported_numbers == ["888000"]
 
 
 # --- journal and resume ----------------------------------------------------------------------
