@@ -28,6 +28,7 @@ from filinglens.core.guards import unsupported_numbers, verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
 from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
 from filinglens.core.qa import (
+    INSUFFICIENT,
     PROMPT_VERSION,
     QAOutput,
     answer_question,
@@ -309,6 +310,65 @@ def load_previous(path: Path) -> list[AnswerResult]:
     return [result_from_dict(q) for q in document["questions"]]
 
 
+# --- why did the system refuse? -----------------------------------------------------------------
+
+
+def refusal_cause(result: AnswerResult) -> str | None:
+    """Which part of the pipeline produced a refusal; None when the result is not a refusal.
+
+    - `relevance`: the best vector score was below MIN_RELEVANCE_SCORE, so the LLM was never called
+      (no generator cost).
+    - `model`: the LLM itself returned insufficient_evidence; its own words are in the answer.
+    - `guard:<rule>`: the LLM answered but the citation guard rejected the answer, and the answer
+      was replaced by the standard refusal text. The rule is the reason of the dropped citations
+      (`unknown_chunk`, `quote_too_short`, `quote_not_found`), `no_citations` when the model cited
+      nothing, or `number` when the citations were fine but a number in the answer has no source.
+
+    The cause is read from fields every result file has, so older result files work as well.
+    """
+    if result.error or not result.refused:
+        return None
+    if result.generator_cost == 0:
+        return "relevance"
+    if result.answer != INSUFFICIENT:
+        return "model"
+    if result.model_citations == 0:
+        return "guard:no_citations"
+    if result.model_citations - result.dropped_citations == 0:
+        return f"guard:{result.drop_reasons[0]}" if result.drop_reasons else "guard:no_citations"
+    return "guard:number"
+
+
+def is_premise_correction(result: AnswerResult) -> bool:
+    """A refusal flag on an answer that did the right thing: the model set insufficient_evidence
+    but wrote a substantive reply, and the judge found it at least half right. This happens on
+    adversarial questions, where the correct behaviour is to correct the premise or to decline
+    the instruction and say what the filing does say."""
+    return (
+        refusal_cause(result) == "model"
+        and result.answerable
+        and result.correctness is not None
+        and result.correctness >= 0.5
+    )
+
+
+def refusal_breakdown(results: Sequence[AnswerResult]) -> dict[str, Any]:
+    """Refusals of answerable questions (the `wrong_refusal` outcome) by cause and by category."""
+    by_cause: dict[str, int] = defaultdict(int)
+    by_category: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in results:
+        cause = refusal_cause(r)
+        if cause is None or not r.answerable:
+            continue
+        by_cause[cause] += 1
+        by_category[r.category][cause] += 1
+    return {
+        "by_cause": dict(sorted(by_cause.items())),
+        "by_category": {c: dict(sorted(v.items())) for c, v in sorted(by_category.items())},
+        "premise_corrections": sorted(r.question_id for r in results if is_premise_correction(r)),
+    }
+
+
 # --- aggregation -----------------------------------------------------------------------------
 
 
@@ -358,6 +418,7 @@ def aggregate_answers(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "overall": summarize(results),
         "category": {name: summarize(rows) for name, rows in groups["category"].items()},
         "author": {name: summarize(rows) for name, rows in groups["author"].items()},
+        "refusals": refusal_breakdown(results),
         "standard_error": {
             "faithfulness": standard_error(
                 [r.faithfulness for r in results if r.faithfulness is not None]
@@ -433,4 +494,13 @@ def answers_markdown(document: dict[str, Any]) -> str:
         for name, row in rows.items():
             cells = " | ".join(_cell(row[c]) for c in _COLUMNS)
             lines.append(f"| {name} | {row['n']} | {cells} | {row['cost_usd']:.3f} |")
+    refusals = metrics.get("refusals")
+    if refusals and refusals["by_cause"]:
+        lines += ["", "Refusals of answerable questions, by cause:", ""]
+        lines += [f"- {cause}: {n}" for cause, n in refusals["by_cause"].items()]
+        if refusals["premise_corrections"]:
+            ids = ", ".join(refusals["premise_corrections"])
+            lines.append(
+                f"- premise corrections the model flagged as refusals (judge >= 0.5): {ids}"
+            )
     return "\n".join(lines) + "\n"
