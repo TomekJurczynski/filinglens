@@ -26,7 +26,12 @@ import structlog
 from filinglens.core.api_schemas import Mode
 from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
-from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
+from filinglens.core.llm import (
+    BudgetExceededError,
+    LLMAccountError,
+    LLMInvalidOutputError,
+    LLMUnavailableError,
+)
 from filinglens.core.qa import (
     FACTS_CHUNK_ID,
     INSUFFICIENT,
@@ -260,6 +265,7 @@ def run_answers(
     skip: Collection[str] = (),
     prompt_version: str | None = None,
     scope_fn: Callable[[str], list[Scope]] | None = None,
+    stopped: list[str] | None = None,
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
     cap (BudgetExceededError) stops the run and returns what was finished. Records whose id is in
@@ -281,8 +287,15 @@ def run_answers(
                 prompt_version=prompt_version,
                 scope_fn=scope_fn,
             )
-        except BudgetExceededError:
+        except BudgetExceededError as error:
             log.warning("cost_cap_reached", finished=len(results), total=len(records))
+            if stopped is not None:
+                stopped.append(f"budget: {error}")
+            break
+        except LLMAccountError as error:  # no credit or a refused key: retrying cannot help
+            log.error("account_error", finished=len(results), error=str(error)[:200])
+            if stopped is not None:
+                stopped.append(f"account: {str(error)[:200]}")
             break
         except (LLMUnavailableError, LLMInvalidOutputError) as error:
             stage = "judge" if _in_judge(error) else "generator"

@@ -40,3 +40,4 @@ coverage.xml
 # per-question journals of evaluation runs (the result files are the record)
 evals/results/journals/
 evals/agent/full/
+evals/cache/
