@@ -11,8 +11,16 @@ from filinglens import __version__
 from filinglens.api.deps import Deps
 from filinglens.api.errors import REQUEST_ID_HEADER, ApiError, install_error_handlers
 from filinglens.api.ingest import install_ingest_routes
+from filinglens.baseline.areas import select_areas
+from filinglens.baseline.report import build_report
 from filinglens.config import Settings, get_settings
-from filinglens.core.api_schemas import AskRequest, AskResponse, CompanyInfo
+from filinglens.core.api_schemas import (
+    AskRequest,
+    AskResponse,
+    CompanyInfo,
+    ReportRequest,
+    ReportResponse,
+)
 from filinglens.core.qa import answer_question
 from filinglens.core.schemas import Chunk
 from filinglens.ingestion.manifest import Manifest
@@ -126,6 +134,7 @@ def create_app(deps: Deps) -> FastAPI:
                     min_relevance=settings.min_relevance_score,
                     k=settings.top_k_final,
                     request_id=request.state.request_id,
+                    facts=deps.facts_for(manifest, company),
                 ),
                 timeout=settings.request_timeout_s,
             )
@@ -140,6 +149,41 @@ def create_app(deps: Deps) -> FastAPI:
             latency_ms=meta.latency_ms,
         )
         return AskResponse(answer=answer, meta=meta)
+
+    @app.post("/report")
+    async def report(body: ReportRequest, request: Request, response: Response) -> ReportResponse:
+        if body.use_agent:
+            raise ApiError("validation_error", 422, "use_agent: the agent is not available yet")
+        try:
+            areas = select_areas(body.areas)
+        except ValueError as error:
+            raise ApiError("validation_error", 422, str(error)) from None
+        manifest = ready_manifest()
+        company = company_for_ticker(manifest, body.ticker)
+        if not settings.llm_model:
+            raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
+        try:
+            built, meta = await asyncio.wait_for(
+                run_in_threadpool(
+                    build_report,
+                    company,
+                    areas=areas,
+                    retriever=deps.retriever(manifest),
+                    llm=deps.llm,
+                    mode=settings.retrieval_mode,
+                    k=settings.top_k_final,
+                    min_relevance=settings.min_relevance_score,
+                    facts=deps.facts_for(manifest, company),
+                    max_cost_usd=settings.max_cost_usd,
+                    request_id=request.state.request_id,
+                ),
+                timeout=settings.request_timeout_s,
+            )
+        except TimeoutError:
+            raise ApiError("timeout", 504, "The request took too long.") from None
+        response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
+        log.info("report", company=company, cost_usd=meta.cost_usd, dropped=built.dropped_findings)
+        return ReportResponse(report=built, meta=meta)
 
     return app
 

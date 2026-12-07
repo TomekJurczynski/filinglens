@@ -8,7 +8,13 @@ import respx
 from tenacity.wait import wait_none
 
 from filinglens.ingestion.edgar import COMPANYFACTS_URL, EdgarClient, RateLimiter
-from filinglens.ingestion.facts import METRICS, FactsStore, percent_change
+from filinglens.ingestion.facts import (
+    METRICS,
+    FactsStore,
+    facts_text,
+    format_millions,
+    percent_change,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "edgar"
 AAPL, WMT = 320193, 104169
@@ -266,3 +272,50 @@ def test_company_facts_are_downloaded_once_and_cached(tmp_path: Path) -> None:
     assert client.get_company_facts(AAPL) == client.get_company_facts(AAPL)
     assert route.call_count == 1
     assert route.calls.last.request.headers["user-agent"] == "T t@example.com"
+
+
+# --- the <facts> text ---------------------------------------------------------------------------
+
+
+def test_millions_are_printed_the_way_the_filings_print_them() -> None:
+    assert format_millions(478_834_000_000) == "478,834"
+    assert format_millions(1_500_000) == "1.5"
+    assert format_millions(0) == "0"
+
+
+def test_facts_text_lists_metrics_per_period_and_the_derived_change(store: FactsStore) -> None:
+    store.set_entity("apple", AAPL)
+    text = facts_text(store, "apple", [(2025, FY25), (2026, FY26)])
+    revenue_tag = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert (
+        f"- revenue ({revenue_tag}), FY2026, period ended 2026-09-26: 478,834 USD millions" in text
+    )
+    assert "FY2025, period ended 2025-09-27" in text
+    assert text.index("FY2026") < text.index("FY2025")  # newest first
+    change = "revenue change, period ended 2025-09-27 to period ended 2026-09-26: +15.1%"
+    assert f"{change} (derived by code)" in text
+    assert "total_revenues" not in text  # Apple does not report it: omitted, not zero
+
+
+def test_facts_text_is_empty_for_a_company_without_cik_or_periods(store: FactsStore) -> None:
+    assert facts_text(store, "unknown", [(2026, FY26)]) == ""
+    store.set_entity("apple", AAPL)
+    assert facts_text(store, "apple", [(1999, date(1999, 1, 1))]) == ""
+    assert store.cik_of("apple") == AAPL and store.cik_of("zzz") is None
+
+
+def test_load_facts_for_stores_rows_and_the_company_name() -> None:
+    from filinglens.ingestion.facts import load_facts_for
+
+    class Source:
+        def resolve_cik(self, ticker: str) -> int:
+            assert ticker == "AAPL"
+            return AAPL
+
+        def get_company_facts(self, cik: int) -> dict[str, Any]:
+            assert cik == AAPL
+            return fixture("aapl")
+
+    db = FactsStore(":memory:")
+    rows = load_facts_for(db, Source(), "AAPL", "apple")
+    assert rows == db.count(AAPL) > 0 and db.cik_of("apple") == AAPL

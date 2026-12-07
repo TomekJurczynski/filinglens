@@ -19,12 +19,13 @@ The only arithmetic is `percent_change`, done here in code and marked `derived=T
 its inputs.
 """
 
+import itertools
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 FLOW_DAYS = (350, 380)  # a fiscal year; 52/53-week years differ by a few days
 
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS facts (
     accn TEXT NOT NULL, fy INTEGER, fp TEXT, form TEXT NOT NULL, filed TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS facts_lookup ON facts (cik, tag, end);
+CREATE TABLE IF NOT EXISTS entities (company TEXT PRIMARY KEY, cik INTEGER NOT NULL);
 """
 
 
@@ -151,6 +153,15 @@ class FactsStore:
             self._db.execute("DELETE FROM facts WHERE cik = ?", (cik,))
             self._db.executemany("INSERT INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
         return len(rows)
+
+    def set_entity(self, company: str, cik: int) -> None:
+        """Remember which CIK belongs to an indexed company name (e.g. "walmart" -> 104169)."""
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO entities VALUES (?, ?)", (company, cik))
+
+    def cik_of(self, company: str) -> int | None:
+        row = self._db.execute("SELECT cik FROM entities WHERE company = ?", (company,)).fetchone()
+        return None if row is None else int(row[0])
 
     def count(self, cik: int | None = None) -> int:
         if cik is None:
@@ -238,3 +249,65 @@ def percent_change(old: Fact, new: Fact) -> Derived:
             old.metric, None, formula, inputs, False, "the starting value is not positive"
         )
     return Derived(old.metric, (new.value - old.value) / old.value * 100, formula, inputs)
+
+
+# --- text for the prompt -----------------------------------------------------------------------
+
+CHANGE_METRICS = ("revenue", "operating_income", "net_income")  # metrics with a derived change
+
+
+def format_millions(value: float) -> str:
+    """478834000000.0 -> "478,834": USD millions, as the filings print them."""
+    millions = value / 1_000_000
+    text = f"{millions:,.3f}".rstrip("0").rstrip(".")
+    return text
+
+
+def facts_text(store: FactsStore, company: str, periods: Sequence[tuple[int, date]]) -> str:
+    """The <facts> block of a company: every mapped metric for each (fiscal year, period end),
+    newest first, plus the year-over-year change of the main metrics, computed here by code.
+
+    Empty when the company has no CIK or no fact is found."""
+    cik = store.cik_of(company)
+    if cik is None:
+        return ""
+    ordered = sorted(periods, key=lambda p: p[1], reverse=True)
+    lines: list[str] = []
+    found: dict[tuple[str, date], Fact] = {}
+    for year, end in ordered:
+        for name in METRICS:
+            result = store.get_metric(cik, name, end)
+            if result.ok and result.fact is not None:
+                found[(name, end)] = result.fact
+                lines.append(
+                    f"- {name} ({result.fact.tag}), FY{year}, period ended {end.isoformat()}: "
+                    f"{format_millions(result.fact.value)} USD millions"
+                )
+    for (_, newer), (_, older) in itertools.pairwise(ordered):
+        for name in CHANGE_METRICS:
+            if (name, newer) in found and (name, older) in found:
+                change = percent_change(found[(name, older)], found[(name, newer)])
+                if change.ok:
+                    lines.append(
+                        f"- {name} change, period ended {older.isoformat()} to period ended "
+                        f"{newer.isoformat()}: {change.display} (derived by code)"
+                    )
+    return "\n".join(lines)
+
+
+class FactsSource(Protocol):
+    """What `load_facts_for` needs from the EDGAR client."""
+
+    def resolve_cik(self, ticker: str) -> int: ...
+
+    def get_company_facts(self, cik: int) -> dict[str, Any]: ...
+
+
+def load_facts_for(store: FactsStore, source: FactsSource, ticker: str, company: str) -> int:
+    """Download the facts of `ticker` and store them under the indexed name `company`.
+
+    Returns the number of stored rows."""
+    cik = source.resolve_cik(ticker)
+    rows = store.load_company_facts(cik, source.get_company_facts(cik))
+    store.set_entity(company, cik)
+    return rows

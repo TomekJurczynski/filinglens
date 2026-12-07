@@ -38,3 +38,24 @@ def run_line(meta: dict[str, Any], cost_usd: float) -> str:
 
 def problem_text(message: str, request_id: str = "") -> str:
     return f"{message} (request {request_id})" if request_id else message
+
+
+SEVERITIES = ("High", "Medium", "Low")
+
+
+def by_severity(findings: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Findings grouped High, Medium, Low (empty groups left out), original order inside."""
+    return [
+        (level, group)
+        for level in SEVERITIES
+        if (group := [f for f in findings if f["severity"] == level])
+    ]
+
+
+def report_line(report: dict[str, Any], meta: dict[str, Any], cost_usd: float) -> str:
+    """ "3 risks, 2 growth opportunities; 1 finding removed by the citation check; cost ..."."""
+    text = (
+        f"{len(report['risks'])} risks, {len(report['growth_opportunities'])} growth "
+        f"opportunities; {report['dropped_findings']} findings removed by the citation check"
+    )
+    return f"{text}. {run_line(meta, cost_usd)}"

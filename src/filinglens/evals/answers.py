@@ -26,7 +26,13 @@ from filinglens.core.api_schemas import Mode
 from filinglens.core.guards import unsupported_numbers, verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
 from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
-from filinglens.core.qa import PROMPT_VERSION, QAOutput, answer_question, format_documents
+from filinglens.core.qa import (
+    PROMPT_VERSION,
+    QAOutput,
+    answer_question,
+    facts_source,
+    format_documents,
+)
 from filinglens.evals.dataset import QARecord
 from filinglens.evals.judges import (
     CORRECTNESS_PROMPT,
@@ -124,6 +130,14 @@ class AnswerResult:
     error: str = ""
 
 
+def _facts_for(record: QARecord, facts_of: Callable[[str], str] | None) -> str:
+    """The <facts> text of the companies of a question, one headed block per company."""
+    if facts_of is None:
+        return ""
+    blocks = [(c, facts_of(c)) for c in record.companies]
+    return "\n".join(f"Company: {c}\n{text}" for c, text in blocks if text)
+
+
 def answer_one(
     record: QARecord,
     retriever: Retriever,
@@ -133,6 +147,7 @@ def answer_one(
     mode: Mode,
     k: int,
     min_relevance: float,
+    facts_of: Callable[[str], str] | None = None,
 ) -> AnswerResult:
     scoped = ScopedRetriever(retriever, scopes_for(record))
     recorder = RecordingLLM(generator)
@@ -144,6 +159,7 @@ def answer_one(
         record.question,
         record.reference_answer,
     )
+    facts = _facts_for(record, facts_of)
     answer, meta = answer_question(
         record.question,
         company=", ".join(record.companies),
@@ -153,6 +169,7 @@ def answer_one(
         k=k,
         min_relevance=min_relevance,
         request_id=record.id,
+        facts=facts,
     )
     result.answer, result.refused = answer.answer, answer.insufficient_evidence
     result.outcome = refusal_outcome(answerable=record.answerable, refused=result.refused)
@@ -162,12 +179,14 @@ def answer_one(
     output = recorder.last_output
     if output is not None:  # the LLM was called: look at what the guard did with its output
         evidence = {h.chunk.chunk_id: h.chunk for h in hits}
-        strict = verify_text(output.answer, output.citations, evidence)
+        year = max((h.chunk.year for h in hits), default=0)
+        extra = [src] if (src := facts_source(", ".join(record.companies), facts, year)) else []
+        strict = verify_text(output.answer, output.citations, evidence, extra)
         result.model_citations = len(output.citations)
         result.drop_reasons = [d.reason.value for d in strict.dropped]
         result.unsupported_numbers = list(strict.unsupported_numbers)
         if strict.unsupported_numbers:
-            everything = unsupported_numbers(output.answer, [h.chunk for h in hits])
+            everything = unsupported_numbers(output.answer, [*(h.chunk for h in hits), *extra])
             result.numbers_in_query_evidence = [
                 n for n in strict.unsupported_numbers if n not in everything
             ]
@@ -182,7 +201,8 @@ def answer_one(
                 judge,
                 question=record.question,
                 answer=result.answer,
-                documents=format_documents(hits),
+                documents=format_documents(hits)
+                + (f"\n<facts>\n{facts}\n</facts>" if facts else ""),
             )
             result.faithfulness, result.faithfulness_detail = faithful.score, faithful.detail
             result.judge_cost += faithful.cost_usd
@@ -209,6 +229,7 @@ def run_answers(
     k: int = 6,
     min_relevance: float = 0.63,
     on_result: Callable[[AnswerResult], None] | None = None,
+    facts_of: Callable[[str], str] | None = None,
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
     cap (BudgetExceededError) stops the run and returns what was finished."""
@@ -216,7 +237,14 @@ def run_answers(
     for record in records:
         try:
             result = answer_one(
-                record, retriever, generator, judge, mode=mode, k=k, min_relevance=min_relevance
+                record,
+                retriever,
+                generator,
+                judge,
+                mode=mode,
+                k=k,
+                min_relevance=min_relevance,
+                facts_of=facts_of,
             )
         except BudgetExceededError:
             log.warning("cost_cap_reached", finished=len(results), total=len(records))
