@@ -101,6 +101,8 @@ class LiteLLMClient:
         *,
         fallback_model: str = "",
         temperature: float | None = 0.0,
+        seed: int | None = None,
+        reasoning_effort: str = "",
         max_output_tokens: int | None = None,
         max_cost_usd: float | None = None,
         api_keys: dict[str, str] | None = None,
@@ -114,6 +116,8 @@ class LiteLLMClient:
         self.model = model
         self.fallback_model = fallback_model
         self.temperature = temperature  # None: not sent (some models accept only the default)
+        self.seed = seed  # None: not sent
+        self.reasoning_effort = reasoning_effort  # "": not sent ("low", "medium", "high")
         self.max_output_tokens = max_output_tokens
         self.max_cost_usd = max_cost_usd  # hard cap on total_cost_usd; None = no cap
         self.api_keys = api_keys or {}  # provider prefix ("groq") -> key; never logged
@@ -135,6 +139,8 @@ class LiteLLMClient:
             settings.llm_model,
             fallback_model=settings.llm_fallback_model,
             temperature=settings.llm_temperature,
+            seed=settings.llm_seed,
+            reasoning_effort=settings.llm_reasoning_effort,
             max_output_tokens=settings.llm_max_output_tokens,
             max_cost_usd=max_cost_usd,
             api_keys=_api_keys(settings),
@@ -176,6 +182,10 @@ class LiteLLMClient:
         options: dict[str, Any] = {}
         if self.temperature is not None:
             options["temperature"] = self.temperature
+        if self.seed is not None:
+            options["seed"] = self.seed
+        if self.reasoning_effort:
+            options["reasoning_effort"] = self.reasoning_effort
         if self.max_output_tokens is not None:
             options["max_tokens"] = self.max_output_tokens
         key = self.api_keys.get(model.split("/")[0])

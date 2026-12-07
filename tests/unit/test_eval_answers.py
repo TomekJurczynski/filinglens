@@ -423,3 +423,17 @@ def test_a_chosen_prompt_version_reaches_the_generator_and_the_result_file(tmp_p
         [result], dataset=dataset, split="dev", config={"prompt": "qa_v3"}, tag=""
     )
     assert document["config"]["qa_prompt"] == "qa_v3"
+
+
+def test_a_scope_function_replaces_the_periods_of_the_record() -> None:
+    retriever = StubRetriever()
+    seen: list[str] = []
+
+    def scope_fn(question: str) -> list[tuple[str, int | None]]:
+        seen.append(question)
+        return [("walmart", 2025), ("walmart", 2026)]  # not the record's one period
+
+    rec = record(periods=[{"company": "walmart", "fiscal_year": 2026, "period_end": "2026-01-31"}])
+    run_answers([rec], retriever, FakeLLM([GOOD]), None, mode="vector", scope_fn=scope_fn)
+    assert seen == ["What did tariffs cost Walmart?"]
+    assert [(c, y) for c, y, _ in retriever.calls] == [("walmart", 2025), ("walmart", 2026)]

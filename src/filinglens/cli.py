@@ -257,6 +257,13 @@ def eval_answers(
         Path | None,
         typer.Option(help="Journal (.jsonl) or result (.json) of an earlier part of this run"),
     ] = None,
+    scoping: Annotated[
+        str,
+        typer.Option(
+            help="oracle: the periods of the dataset record (stage 3); company: one group per "
+            "company named in the question; document: one group per company and fiscal year"
+        ),
+    ] = "oracle",
 ) -> None:
     """Answer the questions with the real pipeline and judge the answers. COSTS MONEY.
 
@@ -292,6 +299,19 @@ def eval_answers(
     if manifest is None:
         typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
         raise typer.Exit(code=2)
+    if scoping not in ("oracle", "company", "document"):
+        typer.echo("--scoping is oracle, company or document.", err=True)
+        raise typer.Exit(code=2)
+    scope_fn = None
+    if scoping != "oracle":
+        from filinglens.core.scoping import scope_function
+
+        indexed = sorted(manifest.companies)
+        scope_fn = scope_function(
+            indexed,
+            {c: [y for y, _ in deps.periods_of(manifest, c)] for c in indexed},
+            per_document=scoping == "document",
+        )
     wanted = {i.strip() for i in ids.split(",") if i.strip()}
     records = [
         r
@@ -346,6 +366,7 @@ def eval_answers(
         facts_of=(lambda company: deps.facts_for(manifest, company)) if facts else None,
         skip=done,
         prompt_version=prompt or None,
+        scope_fn=scope_fn,
     )
     by_id = {r.question_id: r for r in [*previous, *fresh]}
     results = [by_id[r.id] for r in records if r.id in by_id]  # dataset order
@@ -360,6 +381,7 @@ def eval_answers(
             "k": settings.top_k_final,
             "min_relevance": settings.min_relevance_score,
             "facts": facts,
+            "scoping": scoping,
             "prompt": prompt or ("qa_v2" if facts else "qa_v1"),
             "chunk_size": settings.chunk_size,
             "max_cost_usd": max_cost,
