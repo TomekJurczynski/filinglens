@@ -7,6 +7,7 @@ import pytest
 
 from filinglens.core.interfaces import Retrieval
 from filinglens.core.llm import BudgetExceededError
+from filinglens.core.qa import INSUFFICIENT
 from filinglens.core.schemas import Chunk, ScoredChunk
 from filinglens.evals.answers import (
     AnswerResult,
@@ -14,6 +15,8 @@ from filinglens.evals.answers import (
     append_result,
     load_journal,
     load_previous,
+    refusal_breakdown,
+    refusal_cause,
     run_answers,
     scopes_for,
     summarize,
@@ -298,3 +301,63 @@ def test_a_result_file_can_seed_a_resumed_run(tmp_path: Path) -> None:
     path.write_text(json.dumps({"questions": [asdict(good), asdict(failed)]}), encoding="utf-8")
     previous = load_previous(path)
     assert [(r.question_id, bool(r.error)) for r in previous] == [("q100", False), ("q101", True)]
+
+
+# --- why was it refused? ---------------------------------------------------------------------
+
+
+def refused(**over: object) -> AnswerResult:
+    base: dict[str, object] = {
+        "question_id": "q1",
+        "category": "numeric",
+        "author": "external",
+        "answerable": True,
+        "refused": True,
+        "outcome": "wrong_refusal",
+        "answer": INSUFFICIENT,
+        "generator_cost": 0.001,
+    }
+    return AnswerResult(**{**base, **over})  # type: ignore[arg-type]
+
+
+def test_a_refusal_below_the_relevance_threshold_never_called_the_model() -> None:
+    assert refusal_cause(refused(generator_cost=0.0)) == "relevance"
+
+
+def test_a_refusal_in_the_models_own_words_is_a_model_refusal() -> None:
+    assert refusal_cause(refused(answer="Insufficient evidence to determine this.")) == "model"
+
+
+def test_the_guard_refusals_are_named_after_the_rule_that_failed() -> None:
+    nothing = refused(model_citations=0)
+    quote = refused(model_citations=2, dropped_citations=2, drop_reasons=["quote_not_found"] * 2)
+    unknown = refused(model_citations=1, dropped_citations=1, drop_reasons=["unknown_chunk"])
+    number = refused(model_citations=2, dropped_citations=1, unsupported_numbers=["75"])
+    assert refusal_cause(nothing) == "guard:no_citations"
+    assert refusal_cause(quote) == "guard:quote_not_found"
+    assert refusal_cause(unknown) == "guard:unknown_chunk"
+    assert refusal_cause(number) == "guard:number"
+
+
+def test_an_answer_or_an_error_has_no_refusal_cause() -> None:
+    assert refusal_cause(refused(refused=False, outcome="correct_answer")) is None
+    assert refusal_cause(refused(error="generator: LLM down")) is None
+
+
+def test_breakdown_counts_answerable_refusals_and_finds_premise_corrections() -> None:
+    corrected = refused(
+        question_id="q74",
+        category="adversarial",
+        answer="The filings show several lawsuits, so we cannot say zero exposure.",
+        correctness=0.5,
+    )
+    bare = refused(
+        question_id="q29", category="adversarial", answer="Insufficient.", correctness=0.0
+    )
+    unanswerable = refused(
+        question_id="q59", answerable=False, outcome="correct_refusal", generator_cost=0.0
+    )
+    summary = refusal_breakdown([corrected, bare, unanswerable, refused(question_id="q2")])
+    assert summary["by_cause"] == {"guard:no_citations": 1, "model": 2}
+    assert summary["by_category"]["adversarial"] == {"model": 2}
+    assert summary["premise_corrections"] == ["q74"]
