@@ -70,6 +70,12 @@ def ingest(
     folder: Annotated[
         Path, typer.Argument(help="Folder with filings named like aapl_10-K_2025.html")
     ] = Path("data/raw"),
+    table_headers: Annotated[
+        bool, typer.Option(help="EXPERIMENT: repeat table header rows in split tables")
+    ] = False,
+    context_prefix: Annotated[
+        bool, typer.Option(help="EXPERIMENT: embed 'company | document | section' before the text")
+    ] = False,
 ) -> None:
     """Index the filings of a folder into the vector store."""
     settings = _settings()
@@ -84,6 +90,8 @@ def ingest(
         embedder=embedder,
         manifest=manifest,
         batch_size=settings.embed_batch_size,
+        table_headers=table_headers,
+        context_prefix=context_prefix,
     )
     write_manifest(path, manifest)
     for r in results:

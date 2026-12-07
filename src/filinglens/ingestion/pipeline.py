@@ -38,11 +38,26 @@ def embed_in_batches(
     return vectors
 
 
+def embedding_text(chunk: Chunk, *, context_prefix: bool = False) -> str:
+    """The text that is embedded. With `context_prefix` it starts with "company | document |
+    section", so a chunk of a bare table or a short paragraph still says where it comes from. The
+    stored chunk text (quotes, the citation guard, BM25, the reranker) is not changed."""
+    if not context_prefix:
+        return chunk.text
+    return f"{chunk.company} | {chunk.doc_id} | {chunk.section or ''}\n{chunk.text}"
+
+
 def _index(
-    store: VectorStore, embedder: Embedder, doc_id: str, chunks: list[Chunk], batch_size: int
+    store: VectorStore,
+    embedder: Embedder,
+    doc_id: str,
+    chunks: list[Chunk],
+    batch_size: int,
+    context_prefix: bool = False,
 ) -> None:
     """Replace the chunks of a document: nothing is duplicated and no stale chunk stays."""
-    embeddings = embed_in_batches(embedder, [c.text for c in chunks], batch_size)
+    texts = [embedding_text(c, context_prefix=context_prefix) for c in chunks]
+    embeddings = embed_in_batches(embedder, texts, batch_size)
     store.delete_document(doc_id)
     store.upsert(chunks, embeddings)
 
@@ -59,6 +74,8 @@ def ingest_html_text(
     overlap: int,
     batch_size: int,
     expected_year: int | None = None,
+    table_headers: bool = False,
+    context_prefix: bool = False,
 ) -> IngestResult:
     """Index one EDGAR filing given as HTML text. `expected_year`, when given, must equal the
     fiscal year the filing declares (dei:DocumentFiscalYearFocus)."""
@@ -76,8 +93,9 @@ def ingest_html_text(
         doc_type="10-K" if form.upper() == "10-K" else "10-Q",
         size=size,
         overlap=overlap,
+        table_headers=table_headers,
     )
-    _index(store, embedder, doc_id, chunks, batch_size)
+    _index(store, embedder, doc_id, chunks, batch_size, context_prefix)
     return IngestResult(doc_id, company, len(chunks))
 
 
@@ -117,6 +135,8 @@ def ingest_html_file(
     size: int,
     overlap: int,
     batch_size: int,
+    table_headers: bool = False,
+    context_prefix: bool = False,
 ) -> IngestResult:
     """Index one EDGAR filing named like `aapl_10-K_2025.html`."""
     match = _DOC_STEM.match(path.stem)
@@ -132,6 +152,8 @@ def ingest_html_file(
         size=size,
         overlap=overlap,
         batch_size=batch_size,
+        table_headers=table_headers,
+        context_prefix=context_prefix,
     )
 
 
@@ -153,6 +175,8 @@ def ingest_folder(
     embedder: Embedder,
     manifest: Manifest,
     batch_size: int,
+    table_headers: bool = False,
+    context_prefix: bool = False,
 ) -> list[IngestResult]:
     """Ingest every *.html in the folder and record it in the manifest."""
     results = [
@@ -163,6 +187,8 @@ def ingest_folder(
             size=manifest.chunk_size,
             overlap=manifest.chunk_overlap,
             batch_size=batch_size,
+            table_headers=table_headers,
+            context_prefix=context_prefix,
         )
         for path in sorted(folder.glob("*.html"))
     ]

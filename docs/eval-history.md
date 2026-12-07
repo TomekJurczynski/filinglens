@@ -601,3 +601,42 @@ so a variant that clears the rule is a candidate, not proof; per-question wins a
 reported next to it. If a variant clears the rule, the owner is asked before any judge run
 (budget about 1.2 USD); if none does, the chunking hypotheses are recorded as negative results and
 the code stays behind its flags (off by default).
+
+## Chunking hypotheses, retrieval results (2026-12-07)
+
+67 dev questions with evidence, per-document ranking depth 15, bge-small, chunk 900/120, no LLM,
+no cost. Four indexes built from the same six filings (`data/experiments/chunk_*`, local); the
+baseline rebuilt with the same code reproduces the stage 3 numbers exactly (vector 0.634 / 0.435,
+hybrid 0.619 / 0.491, hybrid_rerank 0.754 / 0.614 for Hit@5 / MRR). All four have 2451 chunks and
+the same chunk ids. Variant (a) changed the stored text of 307 chunks (mean length 745 to 756
+characters); variant (b) changed no stored text.
+
+`hybrid_rerank` (the product mode), Hit@5 / MRR / Recall@5:
+
+| variant | overall (n=67) | multi_hop + comparison (n=24) | per-question Hit@5 vs baseline (all / mh+cmp) |
+|---|---|---|---|
+| baseline | 0.754 / 0.614 / 0.611 | 0.521 / 0.342 / 0.411 | - |
+| (a) table headers | 0.754 / 0.619 / 0.611 | 0.521 / 0.327 / 0.411 | 0 wins, 0 losses |
+| (b) context prefix | **0.836** / 0.641 / 0.701 | **0.708** / 0.439 / 0.578 | 9 wins, 1 loss / 7 wins, 0 losses |
+| (a)+(b) | **0.836** / 0.639 / 0.686 | **0.708** / 0.435 / 0.578 | 8 wins, 0 losses / 7 wins, 0 losses |
+
+The other modes, Hit@5 overall / multi_hop + comparison: vector baseline 0.634 / 0.396, (a) 0.619 /
+0.396, (b) 0.769 / 0.688, (a)+(b) 0.769 / 0.688; hybrid baseline 0.619 / 0.479, (a) 0.634 / 0.479,
+(b) 0.709 / 0.562, (a)+(b) 0.716 / 0.583.
+
+**Against the pre-registered rule** (multi_hop + comparison Hit@5 up by >= 0.05, overall not down
+by more than 0.02, in `hybrid_rerank`): **(b) clears it** (+0.187 and +0.082), as does (a)+(b);
+**(a) does not** (0.000 and 0.000). The standard error of Hit@5 is about 0.05, but the paired
+result is 7 wins and 0 losses on the 24 questions, and the gain shows in all three modes, so it is
+unlikely to be noise. (a) moved nothing: 307 chunks changed, but the questions it was meant for do
+not reach the cut-off 5 because of a missing header; (a)+(b) adds nothing over (b). The likely
+reason for (b): the section, company and document name give each chunk context that a bare
+paragraph or a table row lacks, which matters most for questions that need several parts of a
+filing. This is an explanation, not a measured fact.
+
+Consequences: the stored chunk text and the chunk ids are the same in (b), so quotes, the citation
+guard, BM25 and the reranker are unaffected, but the embeddings differ, so adopting (b) means a
+re-index (`make reindex`) and recording the prefix in the index manifest (a later increment, not
+done here: the code is behind `--context-prefix` and `--table-headers` on `filinglens ingest`, both
+off by default, and the product index is unchanged). Answer quality with (b) has NOT been measured;
+a judge run (about 1.2 USD) needs the owner's approval.

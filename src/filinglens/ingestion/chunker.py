@@ -13,6 +13,7 @@ overlap logic is written here, on plain offsets into the unit text.
 """
 
 import hashlib
+import re
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -26,6 +27,13 @@ DEFAULT_CHUNK_SIZE = 900
 DEFAULT_CHUNK_OVERLAP = 120
 
 _CLOSERS = "\"')]"
+
+# A table is one paragraph of rows separated by newlines (html_parser._render_table). Leading rows
+# without a number (other than a year) are its header.
+MAX_HEADER_ROWS = 3
+MAX_HEADER_CHARS = 300
+_NUMBER = re.compile(r"^[(\$\s]*-?\d[\d,]*(\.\d+)?[)\s%]*$")
+_YEAR = re.compile(r"^(19|20)\d{2}$")
 
 
 @dataclass(frozen=True)
@@ -121,8 +129,32 @@ def split_offsets(text: str, size: int, overlap: int) -> list[tuple[int, int, in
         start = _next_start(text, start + 1, end - overlap)
 
 
-def split_unit(paragraphs: Sequence[str], size: int, overlap: int) -> list[Piece]:
-    """Split one unit (a section or a page) given as paragraphs."""
+def table_header(paragraph: str) -> str:
+    """The header rows of a table paragraph ("" for ordinary text or a table without a header).
+
+    The header is the run of leading rows (at most MAX_HEADER_ROWS) that hold no number except a
+    year, e.g. "Fiscal Year Ended | Sep 28, 2024 | Sep 30, 2023 |"."""
+    rows = paragraph.split("\n")
+    if len(rows) < 3:
+        return ""
+    header: list[str] = []
+    for row in rows[:MAX_HEADER_ROWS]:
+        cells = [c.strip() for c in row.split("|") if c.strip()]
+        if any(_NUMBER.match(c) and not _YEAR.match(c) for c in cells):
+            break
+        header.append(row)
+    text = "\n".join(header)
+    return text if header and len(text) <= MAX_HEADER_CHARS else ""
+
+
+def split_unit(
+    paragraphs: Sequence[str], size: int, overlap: int, *, table_headers: bool = False
+) -> list[Piece]:
+    """Split one unit (a section or a page) given as paragraphs.
+
+    With `table_headers`, a chunk that starts inside a table, after its header rows, gets the
+    header rows put in front of its text (`Piece.text` is then longer than `text[start:end]`;
+    offsets, paragraph and therefore chunk ids do not change)."""
     clean = normalize_paragraphs(paragraphs)
     if not clean:
         return []
@@ -132,10 +164,16 @@ def split_unit(paragraphs: Sequence[str], size: int, overlap: int) -> list[Piece
     for p in clean:
         paragraph_starts.append(position)
         position += len(p) + 1
-    return [
-        Piece(s, e, text[s:e], ns, bisect_right(paragraph_starts, ns))
-        for s, e, ns in split_offsets(text, size, overlap)
-    ]
+    pieces: list[Piece] = []
+    for s, e, ns in split_offsets(text, size, overlap):
+        body = text[s:e]
+        if table_headers:
+            index = bisect_right(paragraph_starts, s) - 1
+            header = table_header(clean[index])
+            if header and s - paragraph_starts[index] > len(header):
+                body = f"{header}\n{body}"
+        pieces.append(Piece(s, e, body, ns, bisect_right(paragraph_starts, ns)))
+    return pieces
 
 
 # --- documents -------------------------------------------------------------------------------
@@ -150,6 +188,7 @@ def chunk_filing(
     doc_type: DocType = "10-K",
     size: int = DEFAULT_CHUNK_SIZE,
     overlap: int = DEFAULT_CHUNK_OVERLAP,
+    table_headers: bool = False,
 ) -> list[Chunk]:
     """Chunks of a 10-K. The cover page ("Front") is not indexed."""
     if filing.fiscal_year is None:
@@ -158,7 +197,9 @@ def chunk_filing(
     for section in filing.sections:
         if section.name == FRONT:
             continue
-        for index, piece in enumerate(split_unit(section.paragraphs, size, overlap)):
+        for index, piece in enumerate(
+            split_unit(section.paragraphs, size, overlap, table_headers=table_headers)
+        ):
             # location and label point at the paragraph where the NEW content starts
             location = f"{section.name}:{piece.paragraph}"
             chunks.append(
