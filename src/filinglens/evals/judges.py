@@ -9,6 +9,7 @@ The judge model must come from another family than the generator and is called w
 temperature (see LiteLLMClient.judge_from_settings). Judge prompts are versioned files.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -17,8 +18,8 @@ from pydantic import BaseModel, Field, field_validator
 from filinglens.core.interfaces import LLMClient, Message
 from filinglens.core.prompts import render_prompt
 
-FAITHFULNESS_PROMPT = "judge_faithfulness_v1"
-CORRECTNESS_PROMPT = "judge_correctness_v1"
+FAITHFULNESS_PROMPT = "judge_faithfulness_v2"
+CORRECTNESS_PROMPT = "judge_correctness_v2"
 ALLOWED_SCORES = (0.0, 0.5, 1.0)
 
 
@@ -54,21 +55,41 @@ class Judged:
 
 def _clean(text: str) -> str:
     """Keep model output from closing the tag it is placed in."""
-    for tag in ("answer", "question", "reference", "document"):
+    for tag in ("answer", "question", "reference", "document", "cited_quotes", "facts"):
         text = text.replace(f"</{tag}", f"&lt;/{tag}").replace(f"<{tag}", f"&lt;{tag}")
     return text
 
 
-def judge_faithfulness(llm: LLMClient, *, question: str, answer: str, documents: str) -> Judged:
-    """`documents` is the context exactly as the generator saw it (format_documents)."""
+def judge_faithfulness(
+    llm: LLMClient,
+    *,
+    question: str,
+    answer: str,
+    citations: Sequence[str],
+    facts: str = "",
+) -> Judged:
+    """Is every claim of `answer` backed by the quotes it cites (`citations`: "label | quote")?
+
+    The score is the share of supported claims. The binary label a human gives ("is every claim
+    backed?") is `score == 1.0`: one unsupported claim in a due diligence answer is a defect, so
+    the threshold is "no unsupported claim", not a share. An answer with factual claims and no
+    cited quote scores 0 without asking the judge to be generous about it."""
+    quotes = "\n".join(f"- {_clean(c)}" for c in citations) or "(none)"
     prompt = render_prompt(
-        FAITHFULNESS_PROMPT, question=_clean(question), answer=_clean(answer), documents=documents
+        FAITHFULNESS_PROMPT,
+        question=_clean(question),
+        answer=_clean(answer),
+        quotes=quotes,
+        facts=_clean(facts) or "(none)",
     )
     verdict, response = llm.complete_structured(
         [Message(role="user", content=prompt)], FaithfulnessVerdict
     )
     if not verdict.claims:
         return Judged(None, "no factual claims", response.cost_usd)
+    if not citations and not facts:
+        claims = "; ".join(c.claim for c in verdict.claims)
+        return Judged(0.0, f"factual claims without a cited quote: {claims}", response.cost_usd)
     unsupported = [c.claim for c in verdict.claims if not c.supported]
     score = 1 - len(unsupported) / len(verdict.claims)
     detail = "; ".join(unsupported) if unsupported else "all claims supported"

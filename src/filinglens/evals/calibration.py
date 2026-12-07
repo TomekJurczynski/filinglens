@@ -4,6 +4,8 @@ Flow (docs/01, section 9.2; target agreement >= 85%):
     1. `filinglens judge-sample <answers.json>`  picks 30 answers (seeded, spread over categories)
     2. `filinglens judge-rate`                   shows one answer at a time; two keypresses each
     3. `filinglens judge-agreement`              compares the ratings with the judges
+    4. `filinglens judge-rejudge`                judges the same answers again (after a judge
+                                                 prompt change) and compares with the ratings
 
 The human sees the question, the reference answer, the answer and its cited quotes, never the
 judge's scores (no anchoring). A human rating of faithfulness is yes/no: "is every claim of the
@@ -18,6 +20,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from filinglens.core.interfaces import LLMClient
+from filinglens.core.qa import INSUFFICIENT
+from filinglens.evals.judges import judge_correctness, judge_faithfulness
 
 SAMPLE_SIZE = 30
 SEED = 20261207
@@ -101,3 +107,34 @@ def agreement(ratings: Sequence[dict[str, Any]], judged: Sequence[dict[str, Any]
     return Agreement(
         n, c_exact, near / n if n else 0.0, f_agree, faith_n, sum(parts) / len(parts), notes
     )
+
+
+def needs_faithfulness(answer: dict[str, Any]) -> bool:
+    """Everything but the bare standard refusal is rated for faithfulness: a refusal written by
+    the model may state facts, and facts with no quote are not faithful."""
+    return bool(answer["answer"] != INSUFFICIENT)
+
+
+def rejudge(
+    sample: Sequence[dict[str, Any]], judge: LLMClient
+) -> tuple[list[dict[str, Any]], float]:
+    """Judge the stored answers again with the current judge prompts (judge calls only).
+
+    Returns the answers with new `correctness` and `faithfulness`, and the cost in USD."""
+    out: list[dict[str, Any]] = []
+    cost = 0.0
+    for q in sample:
+        correct = judge_correctness(
+            judge, question=q["question"], reference=q["reference"], answer=q["answer"]
+        )
+        row = {**q, "correctness": correct.score, "correctness_detail": correct.detail}
+        cost += correct.cost_usd
+        row["faithfulness"], row["faithfulness_detail"] = None, ""
+        if needs_faithfulness(q):
+            faithful = judge_faithfulness(
+                judge, question=q["question"], answer=q["answer"], citations=q["cited"]
+            )
+            row["faithfulness"], row["faithfulness_detail"] = faithful.score, faithful.detail
+            cost += faithful.cost_usd
+        out.append(row)
+    return out, cost

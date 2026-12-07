@@ -461,7 +461,12 @@ def judge_rate() -> None:
     """Rate the sampled answers: one key for correctness, one for faithfulness. Resumable."""
     import click
 
-    from filinglens.evals.calibration import read_jsonl, to_scale, write_jsonl
+    from filinglens.evals.calibration import (
+        needs_faithfulness,
+        read_jsonl,
+        to_scale,
+        write_jsonl,
+    )
 
     sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
     path = CALIBRATION_DIR / "ratings.jsonl"
@@ -486,7 +491,7 @@ def judge_rate() -> None:
         if key == "q":
             break
         faithful: bool | None = None
-        if not q["refused"]:
+        if needs_faithfulness(q):
             typer.echo("Is EVERY claim of the answer backed by the quotes shown? [y / n / q]")
             answer_key = click.getchar().lower()
             while answer_key not in ("y", "n", "q"):
@@ -499,6 +504,38 @@ def judge_rate() -> None:
         )
         write_jsonl(path, ratings)  # after every rating: quitting never loses work
     typer.echo(f"\nSaved {len(ratings)} ratings to {path}")
+
+
+@app.command("judge-rejudge")
+def judge_rejudge() -> None:
+    """Judge the rated answers again with the current judge prompts and compare with the ratings.
+
+    Judge calls only (about 60 calls of the judge model). A sanity check after a judge prompt
+    change, not a calibration: the ratings were seen when the prompt was written."""
+    from filinglens.core.llm import LiteLLMClient
+    from filinglens.evals.calibration import agreement, read_jsonl, rejudge, write_jsonl
+
+    settings = _settings()
+    if not settings.judge_model:
+        typer.echo("JUDGE_MODEL must be set in .env.", err=True)
+        raise typer.Exit(code=2)
+    sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+    ratings = read_jsonl(CALIBRATION_DIR / "ratings.jsonl")
+    rated = {r["question_id"] for r in ratings}
+    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=0.60)
+    again, cost = rejudge([q for q in sample if q["question_id"] in rated], judge)
+    write_jsonl(CALIBRATION_DIR / "rejudged.jsonl", again)
+    result = agreement(ratings, again)
+    faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
+    typer.echo(f"judge cost ${cost:.3f}, rated: {result.n}")
+    typer.echo(
+        f"correctness exact: {result.correctness_exact:.0%}, within 0.5: "
+        f"{result.correctness_within_half:.0%}"
+    )
+    typer.echo(f"faithfulness (n={result.faithfulness_n}): {faithful}")
+    typer.echo(f"overall: {result.overall:.0%}")
+    for line in result.disagreements:
+        typer.echo(f"  differs: {line}")
 
 
 @app.command("judge-agreement")
