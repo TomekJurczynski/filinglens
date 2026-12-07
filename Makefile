@@ -29,6 +29,11 @@ ui:
 eval:
 	uv run filinglens eval-retrieval
 
+# Compare the newest answers run of this commit with the newest one of BASE (default main).
+BASE ?= main
+eval-compare:
+	uv run filinglens eval-compare --base $(BASE)
+
 # Targets below are created in later increments (see docs/04-build-plan.md).
-ingest eval-compare reindex up down:
+ingest reindex up down:
 	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1

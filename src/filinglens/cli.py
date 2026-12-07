@@ -356,6 +356,49 @@ def load_facts(
         typer.echo(f"{ticker} ({company_for(ticker)}): {rows} annual facts stored")
 
 
+@app.command("eval-compare")
+def eval_compare(
+    base: Annotated[str, typer.Option(help="Git ref of the baseline run, e.g. main")] = "main",
+    kind: Annotated[str, typer.Option(help="answers or retrieval")] = "answers",
+    tag: Annotated[str, typer.Option(help="Only runs with this tag")] = "",
+    base_file: Annotated[Path | None, typer.Option(help="Use this result file as base")] = None,
+    new_file: Annotated[Path | None, typer.Option(help="Use this result file as new")] = None,
+    results: Annotated[Path, typer.Option(help="Folder of result files")] = Path("evals/results"),
+) -> None:
+    """Compare two runs: metric differences and the questions that got worse."""
+    import subprocess
+
+    from filinglens.evals.compare import (
+        ComparisonError,
+        compare,
+        find_result,
+        load_result,
+        markdown,
+    )
+
+    def commit_of(ref: str) -> str:
+        done = subprocess.run(
+            ["git", "rev-parse", "--short", ref], capture_output=True, text=True, check=False
+        )
+        if done.returncode != 0:
+            typer.echo(f"Unknown git ref '{ref}'.", err=True)
+            raise typer.Exit(code=2)
+        return done.stdout.strip()
+
+    base_path = base_file or find_result(results, commit_of(base), kind, tag)
+    new_path = new_file or find_result(results, commit_of("HEAD"), kind, tag)
+    if base_path is None or new_path is None:
+        missing = "baseline" if base_path is None else "new"
+        typer.echo(f"No {kind} result found for the {missing} run in {results}.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        comparison = compare(load_result(base_path), load_result(new_path))
+    except ComparisonError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(markdown(comparison))
+
+
 CALIBRATION_DIR = Path("evals/calibration")
 
 
