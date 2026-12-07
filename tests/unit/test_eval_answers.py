@@ -216,3 +216,28 @@ def test_a_model_quote_longer_than_300_characters_is_cut_not_rejected() -> None:
     output = QAOutput.model_validate_json(gen("a", [("w1", long_quote)]))
     assert len(output.citations[0].quote) == 300
     assert long_quote.startswith(output.citations[0].quote)  # still a verbatim prefix
+
+
+def test_facts_reach_the_prompt_the_guard_and_the_faithfulness_judge() -> None:
+    answer = gen("Revenue was 713,163 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+    generator, judge = FakeLLM([answer]), FakeLLM(JUDGE_OK)
+    facts = {"walmart": "- revenue (Revenues), FY2026: 713,163 USD millions"}
+    [result] = run_answers(
+        [record()],
+        StubRetriever(),
+        generator,
+        judge,
+        mode="vector",
+        facts_of=lambda company: facts.get(company, ""),
+    )
+    prompt = generator.calls[0]["messages"][-1]["content"]  # type: ignore[index]
+    assert "Company: walmart" in prompt and "713,163 USD millions" in prompt
+    assert result.refused is False and result.unsupported_numbers == []  # the guard saw the facts
+    judged = judge.calls[1]["messages"][-1]["content"]  # type: ignore[index]  # faithfulness call
+    assert "<facts>" in judged and "713,163" in judged
+
+
+def test_without_facts_the_same_answer_fails_the_number_rule() -> None:
+    answer = gen("Revenue was 713,163 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+    [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
+    assert result.refused is True and result.unsupported_numbers == ["713163"]

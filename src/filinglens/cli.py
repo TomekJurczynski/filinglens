@@ -239,6 +239,9 @@ def eval_answers(
     ids: Annotated[str, typer.Option(help="Comma-separated question ids (default: all)")] = "",
     limit: Annotated[int, typer.Option(help="Only the first N questions (0 = all)")] = 0,
     judge: Annotated[bool, typer.Option(help="Judge the answers (needs JUDGE_MODEL)")] = True,
+    facts: Annotated[
+        bool, typer.Option(help="Pass XBRL facts to the model (prompt qa_v2)")
+    ] = False,
     max_cost: Annotated[float, typer.Option(help="Hard cost cap in USD for the whole run")] = 1.0,
     tag: Annotated[str, typer.Option(help="Label of the run")] = "",
     out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
@@ -303,6 +306,7 @@ def eval_answers(
         k=settings.top_k_final,
         min_relevance=settings.min_relevance_score,
         on_result=show,
+        facts_of=(lambda company: deps.facts_for(manifest, company)) if facts else None,
     )
     document = answers_document(
         results,
@@ -314,6 +318,7 @@ def eval_answers(
             "mode": settings.retrieval_mode,
             "k": settings.top_k_final,
             "min_relevance": settings.min_relevance_score,
+            "facts": facts,
             "chunk_size": settings.chunk_size,
             "max_cost_usd": max_cost,
             "finished": len(results),
@@ -328,6 +333,27 @@ def eval_answers(
     (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")
     typer.echo(answers_markdown(document))
+
+
+@app.command("load-facts")
+def load_facts(
+    tickers: Annotated[str, typer.Argument(help="Comma-separated tickers, e.g. AAPL,WMT,COST")],
+) -> None:
+    """Download XBRL company facts from SEC EDGAR into the facts database."""
+    from filinglens.ingestion.edgar import EdgarClient, EdgarError
+    from filinglens.ingestion.facts import FactsStore, load_facts_for
+    from filinglens.ingestion.pipeline import company_for
+
+    settings = _settings()
+    client = EdgarClient.from_settings(settings)
+    store = FactsStore(settings.facts_db)
+    for ticker in (t.strip().upper() for t in tickers.split(",") if t.strip()):
+        try:
+            rows = load_facts_for(store, client, ticker, company_for(ticker))
+        except EdgarError as error:
+            typer.echo(f"{ticker}: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(f"{ticker} ({company_for(ticker)}): {rows} annual facts stored")
 
 
 CALIBRATION_DIR = Path("evals/calibration")

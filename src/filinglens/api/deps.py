@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from functools import cached_property
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from filinglens.config import Settings
 from filinglens.core.interfaces import LLMClient, Retriever, VectorStore
 from filinglens.core.llm import LiteLLMClient
 from filinglens.ingestion.embeddings import Embedder, SentenceTransformerEmbedder
+from filinglens.ingestion.facts import FactsStore, facts_text
 from filinglens.ingestion.manifest import Manifest, manifest_path, read_manifest
 from filinglens.retrieval.bm25_index import Bm25Provider
 from filinglens.retrieval.reranker import CrossEncoderReranker, Reranker
@@ -81,3 +83,23 @@ class Deps:
         if self.llm_factory:
             return self.llm_factory()
         return LiteLLMClient.from_settings(self.settings)
+
+    @cached_property
+    def facts_store(self) -> FactsStore:
+        return FactsStore(self.settings.facts_db)
+
+    def facts_for(self, manifest: Manifest, company: str) -> str:
+        """The <facts> text of a company for the fiscal years in the index; "" when the facts
+        database knows nothing about it (run `filinglens load-facts` to fill it)."""
+        if not Path(self.settings.facts_db).exists() or self.facts_store.cik_of(company) is None:
+            return ""
+        key = f"periods:{company}"
+        if key not in self._cache:
+            store = self.store(manifest)
+            periods: set[tuple[int, date]] = set()
+            for doc_id in manifest.companies[company].doc_ids:
+                first = next(iter(store.chunks_of({"doc_id": doc_id})), None)
+                if first is not None and first.period_end is not None:
+                    periods.add((first.year, first.period_end))
+            self._cache[key] = sorted(periods)
+        return facts_text(self.facts_store, company, self._cache[key])  # type: ignore[arg-type]

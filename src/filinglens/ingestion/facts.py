@@ -25,7 +25,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 FLOW_DAYS = (350, 380)  # a fiscal year; 52/53-week years differ by a few days
 
@@ -293,3 +293,21 @@ def facts_text(store: FactsStore, company: str, periods: Sequence[tuple[int, dat
                         f"{newer.isoformat()}: {change.display} (derived by code)"
                     )
     return "\n".join(lines)
+
+
+class FactsSource(Protocol):
+    """What `load_facts_for` needs from the EDGAR client."""
+
+    def resolve_cik(self, ticker: str) -> int: ...
+
+    def get_company_facts(self, cik: int) -> dict[str, Any]: ...
+
+
+def load_facts_for(store: FactsStore, source: FactsSource, ticker: str, company: str) -> int:
+    """Download the facts of `ticker` and store them under the indexed name `company`.
+
+    Returns the number of stored rows."""
+    cik = source.resolve_cik(ticker)
+    rows = store.load_company_facts(cik, source.get_company_facts(cik))
+    store.set_entity(company, cik)
+    return rows

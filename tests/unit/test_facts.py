@@ -302,3 +302,20 @@ def test_facts_text_is_empty_for_a_company_without_cik_or_periods(store: FactsSt
     store.set_entity("apple", AAPL)
     assert facts_text(store, "apple", [(1999, date(1999, 1, 1))]) == ""
     assert store.cik_of("apple") == AAPL and store.cik_of("zzz") is None
+
+
+def test_load_facts_for_stores_rows_and_the_company_name() -> None:
+    from filinglens.ingestion.facts import load_facts_for
+
+    class Source:
+        def resolve_cik(self, ticker: str) -> int:
+            assert ticker == "AAPL"
+            return AAPL
+
+        def get_company_facts(self, cik: int) -> dict[str, Any]:
+            assert cik == AAPL
+            return fixture("aapl")
+
+    db = FactsStore(":memory:")
+    rows = load_facts_for(db, Source(), "AAPL", "apple")
+    assert rows == db.count(AAPL) > 0 and db.cik_of("apple") == AAPL
