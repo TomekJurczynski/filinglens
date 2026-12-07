@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     # 0.63 sits in the gap between off-topic and on-topic. It cannot separate unanswerable
     # on-topic questions from answerable ones: refusing those is the job of the prompt and the
     # LLM (refusal accuracy), not of this threshold. Re-check when the full 100-question set runs.
+    # Re-measured on 2026-12-07 with 12 stricter off-topic questions (docs/eval-history.md): highest
+    # off-topic 0.600, lowest answerable 0.663, lowest on-topic unanswerable 0.684. The margin is
+    # about 0.03 on both sides; a question that names a company brings off-topic text close to it.
     min_relevance_score: float = Field(0.63, ge=0.0, le=1.0)
 
     # Stores
@@ -122,7 +125,13 @@ class Settings(BaseSettings):
     # UI
     api_base_url: str = "http://127.0.0.1:8000"
 
-    # Langfuse
+    # Tracing: a local JSONL trace per request (no external service); Langfuse is an optional
+    # second exporter. Prompts and texts are recorded only with TRACE_DEBUG.
+    trace_enabled: bool = True
+    trace_dir: Path | None = None  # default: <DATA_DIR>/traces
+    trace_debug: bool = False
+
+    # Langfuse (optional exporter, off by default)
     langfuse_enabled: bool = False
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
@@ -149,6 +158,10 @@ class Settings(BaseSettings):
             raise ValueError(f"SEC_MAX_RPS ({self.sec_max_rps}) must not exceed {MAX_SEC_RPS}")
         if self.app_env == "prod" and not self.api_key:
             raise ValueError("API_KEY is required when APP_ENV=prod")
+        if self.langfuse_enabled and not (self.langfuse_public_key and self.langfuse_secret_key):
+            raise ValueError(
+                "LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are required to enable it"
+            )
         return self
 
 

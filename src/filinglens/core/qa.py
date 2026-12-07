@@ -11,6 +11,7 @@ from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, Message, Retriever
 from filinglens.core.prompts import render_prompt
 from filinglens.core.schemas import Answer, Chunk, Citation, Period, ScoredChunk
+from filinglens.observability.tracing import Trace
 
 log = structlog.get_logger()
 
@@ -103,13 +104,20 @@ def answer_question(
     request_id: str = "",
     prompt_version: str | None = None,
     facts: str = "",
+    trace: Trace | None = None,
 ) -> tuple[Answer, RunMeta]:
     """`facts` is the <facts> text of the company (ingestion.facts.facts_text); with it the prompt
     is qa_v2 and numbers from the facts need no citation."""
     prompt_version = prompt_version or ("qa_v2" if facts else PROMPT_VERSION)
+    trace = trace or Trace.disabled()
     started = time.perf_counter()
-    retrieval = retriever.retrieve(question, company=company, k=k, mode=mode)
-    hits = retrieval.chunks
+    with trace.span("retrieval", mode=mode, k=k) as span:
+        retrieval = retriever.retrieve(question, company=company, k=k, mode=mode)
+        hits = retrieval.chunks
+        span.set(
+            chunk_ids=[h.chunk.chunk_id for h in hits],
+            best_vector_score=round(retrieval.best_vector_score, 4),
+        )
     model = ""
     cost = 0.0
     dropped = 0
@@ -117,6 +125,8 @@ def answer_question(
     # so the LLM is not called for questions the index clearly cannot answer.
     if not hits or retrieval.best_vector_score < min_relevance:
         answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
+        with trace.span("guard") as span:
+            span.set(outcome="relevance_gate", threshold=min_relevance)
     else:
         prompt = render_prompt(
             prompt_version,
@@ -125,13 +135,35 @@ def answer_question(
             documents=format_documents(hits),
             facts=facts or "(none)",
         )
-        output, response = llm.complete_structured([Message(role="user", content=prompt)], QAOutput)
+        with trace.span("synthesis", prompt_version=prompt_version) as span:
+            output, response = llm.complete_structured(
+                [Message(role="user", content=prompt)], QAOutput
+            )
+            span.set(
+                model=response.model,
+                prompt_tokens=response.prompt_tokens,
+                completion_tokens=response.completion_tokens,
+                cost_usd=response.cost_usd,
+            )
+            if trace.debug:
+                span.set(prompt=prompt, output=output.model_dump())
         model, cost = response.model, response.cost_usd
         year = max((h.chunk.year for h in hits), default=0)
         extra = [src] if (src := facts_source(company, facts, year)) else []
         # the facts block can be cited (ADR 0007), so it is a source like any chunk
         evidence = {h.chunk.chunk_id: h.chunk for h in hits} | {c.chunk_id: c for c in extra}
-        result = verify_text(output.answer, output.citations, evidence, extra, question)
+        with trace.span("guard") as span:
+            result = verify_text(output.answer, output.citations, evidence, extra, question)
+            span.set(
+                kept=[c.chunk_id for c in result.kept],
+                dropped=[d.reason.value for d in result.dropped],
+                unsupported_numbers=len(result.unsupported_numbers),
+                outcome=(
+                    ("refused_by_model" if output.insufficient_evidence else "answered")
+                    if result.ok
+                    else "replaced_by_guard"
+                ),
+            )
         dropped = len(result.dropped)
         for item in result.dropped:
             log.info("citation_dropped", chunk_id=item.chunk_id, reason=item.reason.value)

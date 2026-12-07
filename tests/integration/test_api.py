@@ -380,3 +380,117 @@ def test_report_error_codes(
 ) -> None:
     response = client(indexed).post("/report", json=payload)
     assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+
+
+# --- tracing (4.6) ------------------------------------------------------------------------------
+
+
+def trace_lines(settings: Settings) -> list[dict[str, object]]:
+    folder = settings.data_dir / "traces"
+    files = sorted(folder.glob("*.jsonl")) if folder.exists() else []
+    return [json.loads(x) for f in files for x in f.read_text(encoding="utf-8").splitlines()]
+
+
+def ask_traced(settings: Settings, llm: FakeLLM) -> tuple[object, dict[str, object]]:
+    response = client(settings, llm).post(
+        "/ask",
+        json={
+            "ticker": "MINI",
+            "question": "Could cybersecurity incidents disrupt operations?",
+            "mode": "vector",
+        },
+    )
+    return response, (trace_lines(settings) or [{}])[-1]
+
+
+def test_ask_writes_a_local_trace_with_stages_tokens_cost_chunks_and_guard(
+    indexed: Settings,
+) -> None:
+    quote = "Cybersecurity incidents could disrupt operations."
+    llm = FakeLLM([answer_json(first_chunk_id(indexed), quote)])
+    response, trace = ask_traced(indexed, llm)
+    assert response.status_code == 200  # type: ignore[attr-defined]
+    assert response.headers["X-Trace-Id"] == response.headers["X-Request-ID"]  # type: ignore[attr-defined]
+    assert trace["trace_id"] == response.headers["X-Request-ID"]  # type: ignore[attr-defined]
+    spans = {s["name"]: s["attributes"] for s in trace["spans"]}  # type: ignore[attr-defined]
+    assert list(spans) == ["retrieval", "synthesis", "guard"]
+    assert spans["retrieval"]["chunk_ids"] and "best_vector_score" in spans["retrieval"]
+    assert spans["synthesis"]["prompt_tokens"] == 10 and spans["synthesis"]["cost_usd"] > 0
+    assert spans["guard"]["outcome"] == "answered" and spans["guard"]["kept"]
+    assert trace["cost_usd"] == pytest.approx(  # type: ignore[arg-type]
+        float(response.headers["X-Cost-USD"])  # type: ignore[attr-defined]
+    )
+    assert trace["tags"]["company"] == "mini"  # type: ignore[index]
+
+
+def test_the_trace_has_no_prompt_or_question_text_unless_debug_is_on(
+    indexed: Settings, tmp_path: Path
+) -> None:
+    quote = "Cybersecurity incidents could disrupt operations."
+    _, plain = ask_traced(indexed, FakeLLM([answer_json(first_chunk_id(indexed), quote)]))
+    text = json.dumps(plain)
+    assert "Could cybersecurity incidents" not in text and "<document" not in text
+    assert plain["tags"]["question_chars"] == len(  # type: ignore[index]
+        "Could cybersecurity incidents disrupt operations?"
+    )
+
+    debug = indexed.model_copy(update={"trace_debug": True, "trace_dir": tmp_path / "debug"})
+    client(debug, FakeLLM([answer_json(first_chunk_id(indexed), quote)])).post(
+        "/ask",
+        json={"ticker": "MINI", "question": "Could cybersecurity incidents?", "mode": "vector"},
+    )
+    written = next((tmp_path / "debug").glob("*.jsonl")).read_text(encoding="utf-8")
+    assert "<document" in written  # the prompt is there only with the flag
+
+
+def test_a_refusal_and_an_llm_failure_are_traced_too(indexed: Settings) -> None:
+    gate = indexed.model_copy(update={"min_relevance_score": 0.99})
+    response = client(gate).post(
+        "/ask", json={"ticker": "MINI", "question": "Unrelated words here", "mode": "vector"}
+    )
+    assert response.status_code == 200
+    spans = {s["name"]: s["attributes"] for s in trace_lines(indexed)[-1]["spans"]}  # type: ignore[attr-defined]
+    assert spans["guard"]["outcome"] == "relevance_gate" and "synthesis" not in spans
+
+    failing = FakeLLM([rate_limit()] * 5, max_retries=1)
+    response = client(indexed, failing).post(
+        "/ask",
+        json={"ticker": "MINI", "question": "Could cybersecurity incidents?", "mode": "vector"},
+    )
+    assert response.status_code == 502
+    last = trace_lines(indexed)[-1]
+    assert last["status"] == "error" and "LLMUnavailableError" in str(last["error"])
+
+
+def test_report_is_traced_per_area_and_tracing_can_be_switched_off(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, min_relevance_score=0.0)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "mini_10-K_2026.html").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+    manifest = new_manifest("fake/hashing-embedder", "test", 900, 120, 1)
+    store = ChromaVectorStore(settings.chroma_dir, manifest.collection)
+    ingest_folder(raw, store=store, embedder=EMBEDDER, manifest=manifest, batch_size=8)
+    write_manifest(manifest_path(settings.data_dir), manifest)
+    chunk_id = first_chunk_id(settings)
+    llm = FakeLLM(
+        [report_json(chunk_id, "Cybersecurity incidents"), '{"executive_summary": "One risk."}']
+    )
+    payload = {"ticker": "MINI", "use_agent": False, "areas": ["regulatory_legal"]}
+    assert client(settings, llm).post("/report", json=payload).status_code == 200
+    trace = trace_lines(settings)[-1]
+    names = [s["name"] for s in trace["spans"]]  # type: ignore[attr-defined]
+    assert names == ["retrieval", "synthesis", "guard", "summary"]
+    assert trace["name"] == "report" and trace["cost_usd"] == pytest.approx(0.002)
+
+    off = settings.model_copy(update={"trace_enabled": False, "data_dir": tmp_path / "other"})
+    llm2 = FakeLLM(
+        [report_json(chunk_id, "Cybersecurity incidents"), '{"executive_summary": "One risk."}']
+    )
+    response = client(off, llm2).post("/report", json=payload)
+    assert "X-Trace-Id" not in response.headers and not (tmp_path / "other").exists()
+
+
+def test_langfuse_needs_keys_and_is_off_by_default(tmp_path: Path) -> None:
+    assert make_settings(tmp_path).langfuse_enabled is False
+    with pytest.raises(ValueError, match="LANGFUSE_PUBLIC_KEY"):
+        make_settings(tmp_path, langfuse_enabled=True)

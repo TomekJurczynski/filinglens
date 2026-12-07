@@ -9,7 +9,12 @@ from fastapi.concurrency import run_in_threadpool
 
 from filinglens import __version__
 from filinglens.api.deps import Deps
-from filinglens.api.errors import REQUEST_ID_HEADER, ApiError, install_error_handlers
+from filinglens.api.errors import (
+    REQUEST_ID_HEADER,
+    TRACE_ID_HEADER,
+    ApiError,
+    install_error_handlers,
+)
 from filinglens.api.ingest import install_ingest_routes
 from filinglens.baseline.areas import select_areas
 from filinglens.baseline.report import build_report
@@ -20,11 +25,14 @@ from filinglens.core.api_schemas import (
     CompanyInfo,
     ReportRequest,
     ReportResponse,
+    RunMeta,
 )
 from filinglens.core.qa import answer_question
 from filinglens.core.schemas import Chunk
 from filinglens.ingestion.manifest import Manifest
 from filinglens.logging import bind_request_id, clear_request_id, configure_logging, get_logger
+from filinglens.observability.langfuse import LangfuseSink
+from filinglens.observability.tracing import Trace
 
 log = get_logger("api")
 
@@ -48,6 +56,31 @@ def create_app(deps: Deps) -> FastAPI:
             clear_request_id()
         response.headers[REQUEST_ID_HEADER] = request_id
         return response
+
+    def start_trace(name: str, request: Request, **tags: object) -> Trace:
+        if deps.sink is None:
+            return Trace.disabled()
+        tags = {"model": settings.llm_model, **tags}
+        return Trace(request.state.request_id, name, tags=tags, debug=settings.trace_debug)
+
+    def finish_trace(
+        trace: Trace, response: Response | None, meta: RunMeta | None, error: BaseException | None
+    ) -> RunMeta | None:
+        """Close and export the trace; add the trace id header and the Langfuse link if enabled."""
+        if not trace.enabled:
+            return meta
+        if error is None:
+            trace.finish(cost_usd=meta.cost_usd if meta else None)
+        else:
+            trace.finish(status="error", error=f"{type(error).__name__}: {str(error)[:200]}")
+        trace.export(deps.sink)
+        if response is not None:
+            response.headers[TRACE_ID_HEADER] = trace.trace_id
+        if meta is not None and settings.langfuse_enabled:
+            meta = meta.model_copy(
+                update={"trace_url": LangfuseSink.trace_url(settings.langfuse_host, trace.trace_id)}
+            )
+        return meta
 
     def ready_manifest() -> Manifest:
         manifest = deps.manifest()
@@ -122,6 +155,9 @@ def create_app(deps: Deps) -> FastAPI:
             raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
         retriever = deps.retriever(manifest)
         llm = deps.llm
+        trace = start_trace(
+            "ask", request, company=company, mode=body.mode, question_chars=len(body.question)
+        )
         try:
             answer, meta = await asyncio.wait_for(
                 run_in_threadpool(
@@ -135,11 +171,17 @@ def create_app(deps: Deps) -> FastAPI:
                     k=settings.top_k_final,
                     request_id=request.state.request_id,
                     facts=deps.facts_for(manifest, company),
+                    trace=trace,
                 ),
                 timeout=settings.request_timeout_s,
             )
         except TimeoutError:
+            finish_trace(trace, None, None, TimeoutError("timeout"))
             raise ApiError("timeout", 504, "The request took too long.") from None
+        except Exception as error:
+            finish_trace(trace, None, None, error)
+            raise
+        meta = finish_trace(trace, response, meta, None) or meta
         response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
         log.info(
             "ask",
@@ -162,6 +204,7 @@ def create_app(deps: Deps) -> FastAPI:
         company = company_for_ticker(manifest, body.ticker)
         if not settings.llm_model:
             raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
+        trace = start_trace("report", request, company=company, areas=len(areas))
         try:
             built, meta = await asyncio.wait_for(
                 run_in_threadpool(
@@ -176,11 +219,17 @@ def create_app(deps: Deps) -> FastAPI:
                     facts=deps.facts_for(manifest, company),
                     max_cost_usd=settings.max_cost_usd,
                     request_id=request.state.request_id,
+                    trace=trace,
                 ),
                 timeout=settings.request_timeout_s,
             )
         except TimeoutError:
+            finish_trace(trace, None, None, TimeoutError("timeout"))
             raise ApiError("timeout", 504, "The request took too long.") from None
+        except Exception as error:
+            finish_trace(trace, None, None, error)
+            raise
+        meta = finish_trace(trace, response, meta, None) or meta
         response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
         log.info("report", company=company, cost_usd=meta.cost_usd, dropped=built.dropped_findings)
         return ReportResponse(report=built, meta=meta)

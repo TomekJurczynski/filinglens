@@ -21,6 +21,7 @@ from filinglens.core.llm import LLMInvalidOutputError, LLMUnavailableError
 from filinglens.core.prompts import render_prompt
 from filinglens.core.qa import QACitation, facts_source, format_documents, periods_of
 from filinglens.core.schemas import Chunk, Citation, Finding, Report, ScoredChunk, Severity
+from filinglens.observability.tracing import Trace
 
 log = structlog.get_logger()
 
@@ -86,7 +87,9 @@ def build_report(
     facts: str = "",
     max_cost_usd: float = 0.20,
     request_id: str = "",
+    trace: Trace | None = None,
 ) -> tuple[Report, RunMeta]:
+    trace = trace or Trace.disabled()
     started = time.perf_counter()
     evidence: dict[str, Chunk] = {}
     risks: list[Finding] = []
@@ -100,8 +103,13 @@ def build_report(
         if cost >= max_cost_usd:
             log.warning("report_cost_cap", area=area.id, cost_usd=cost)
             break
-        found = retriever.retrieve(area.queries[0], company=company, k=k, mode=mode)
-        hits: list[ScoredChunk] = found.chunks
+        with trace.span("retrieval", area=area.id, mode=mode, k=k) as span:
+            found = retriever.retrieve(area.queries[0], company=company, k=k, mode=mode)
+            hits: list[ScoredChunk] = found.chunks
+            span.set(
+                chunk_ids=[h.chunk.chunk_id for h in hits],
+                best_vector_score=round(found.best_vector_score, 4),
+            )
         if not hits or found.best_vector_score < min_relevance:
             log.info("report_area_skipped", area=area.id, reason="thin evidence")
             continue
@@ -116,9 +124,18 @@ def build_report(
             documents=format_documents(hits),
         )
         try:
-            output, response = llm.complete_structured(
-                [Message(role="user", content=prompt)], AreaOutput
-            )
+            with trace.span("synthesis", area=area.id, prompt_version=REPORT_PROMPT) as span:
+                output, response = llm.complete_structured(
+                    [Message(role="user", content=prompt)], AreaOutput
+                )
+                span.set(
+                    model=response.model,
+                    prompt_tokens=response.prompt_tokens,
+                    completion_tokens=response.completion_tokens,
+                    cost_usd=response.cost_usd,
+                )
+                if trace.debug:
+                    span.set(prompt=prompt)
         except (LLMUnavailableError, LLMInvalidOutputError) as error:
             log.warning("report_area_failed", area=area.id, error=str(error))
             continue
@@ -127,21 +144,31 @@ def build_report(
         model_citations += sum(len(f.citations) for f in output.risks + output.growth_opportunities)
         extra = [src] if (src := facts_source(company, facts, year)) else []
         known = {**evidence, **{c.chunk_id: c for c in extra}}  # facts can be cited (ADR 0007)
-        new_risks, lost_r = guard_findings(
-            [to_finding(f, known) for f in output.risks], known, extra_sources=extra
-        )
-        new_growth, lost_g = guard_findings(
-            [to_finding(f, known) for f in output.growth_opportunities],
-            known,
-            extra_sources=extra,
-        )
+        with trace.span("guard", area=area.id) as span:
+            new_risks, lost_r = guard_findings(
+                [to_finding(f, known) for f in output.risks], known, extra_sources=extra
+            )
+            new_growth, lost_g = guard_findings(
+                [to_finding(f, known) for f in output.growth_opportunities],
+                known,
+                extra_sources=extra,
+            )
+            span.set(
+                kept_findings=len(new_risks) + len(new_growth),
+                dropped_findings=lost_r + lost_g,
+                kept_chunk_ids=sorted(
+                    {c.chunk_id for f in new_risks + new_growth for c in f.citations}
+                ),
+            )
         risks += new_risks
         growth += new_growth
         dropped_findings += lost_r + lost_g
     kept_citations = sum(len(f.citations) for f in risks + growth)
     facts_chunk = facts_source(company, facts, year)
     evidence = {**evidence, **({facts_chunk.chunk_id: facts_chunk} if facts_chunk else {})}
-    summary = _executive_summary(company, risks, growth, evidence, llm)
+    with trace.span("summary") as span:
+        summary = _executive_summary(company, risks, growth, evidence, llm)
+        span.set(cost_usd=summary[1])
     cost += summary[1]
     report = Report(
         company=company,

@@ -17,6 +17,8 @@ from filinglens.ingestion.embeddings import Embedder, SentenceTransformerEmbedde
 from filinglens.ingestion.facts import FactsStore, facts_text
 from filinglens.ingestion.manifest import Manifest, manifest_path, read_manifest
 from filinglens.ingestion.pipeline import KNOWN_COMPANIES as KNOWN_TICKERS
+from filinglens.observability.langfuse import LangfuseSink
+from filinglens.observability.tracing import JsonlSink, MultiSink, TraceSink
 from filinglens.retrieval.bm25_index import Bm25Provider
 from filinglens.retrieval.reranker import CrossEncoderReranker, Reranker
 from filinglens.retrieval.retriever import HybridRetriever
@@ -36,9 +38,25 @@ class Deps:
     edgar_ingester: Callable[[str, str, int | None], IngestOutcome] | None = (
         None  # set by the router
     )
+    trace_sink: TraceSink | None = None  # tests pass a sink; production builds it from settings
     jobs: JobStore = field(default_factory=JobStore)
     ingest_lock: threading.Lock = field(default_factory=threading.Lock)  # one ingestion at a time
     _cache: dict[str, object] = field(default_factory=dict)
+
+    @cached_property
+    def sink(self) -> TraceSink | None:
+        """Where finished traces go: the local JSONL files, plus Langfuse when it is enabled."""
+        if self.trace_sink is not None:
+            return self.trace_sink
+        s = self.settings
+        if not s.trace_enabled:
+            return None
+        sinks: list[TraceSink] = [JsonlSink(s.trace_dir or s.data_dir / "traces")]
+        if s.langfuse_enabled:
+            sinks.append(
+                LangfuseSink(s.langfuse_host, s.langfuse_public_key, s.langfuse_secret_key)
+            )
+        return MultiSink(*sinks)
 
     def manifest(self) -> Manifest | None:
         return read_manifest(manifest_path(self.settings.data_dir))
