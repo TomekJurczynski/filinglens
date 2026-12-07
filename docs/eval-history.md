@@ -177,3 +177,35 @@ correctness exact 70% -> 90% (within 0.5: 100%); the three remaining differences
 ends before the claim), q034 and q099 (a conclusion and a "did not change" read from "not
 material"). No prompt was tuned on these pairs. The number that counts is the agreement on 15
 fresh answers from run B.
+
+## Runs A and B on dev (2026-12-07): new number rule and qa_v3
+
+Judged with the **v2** judge prompts. The baseline (`dev-baseline-v0-rerun`) was judged with v1,
+so correctness and faithfulness of the baseline column are NOT comparable with A and B; only A
+against B is a like-for-like comparison. Re-judging the 80 baseline answers with v2 (judge calls
+only, about 0.5 USD) would give the missing column; not done without approval.
+
+| run | prompt | faith. | corr. all / answered / answerable | refusal acc. | false refusal | missed | cost |
+|---|---|---|---|---|---|---|---|
+| baseline (judge v1) | qa_v1 | 0.954 | 0.506 / 0.659 / 0.418 | 0.675 | 0.388 | 0.000 | 0.62 |
+| A | qa_v1, new number rule | 0.727 | 0.671 / 0.852 / 0.614 | 0.722 | 0.333 | 0.000 | 0.62 |
+| B | qa_v3, new number rule | 0.741 | 0.696 / 0.782 / 0.644 | 0.810 | 0.197 | 0.154 | 0.68 |
+
+(A and B each have one error, q019: the model returned invalid JSON twice.)
+
+- Per question: baseline to A: 25 better, 7 worse; A to B: 13 better, 7 worse.
+- Refusals by cause: A guard:number 7, quote_not_found 4, model 11; B guard:number 4,
+  quote_not_found 3, model 6.
+- `number_scope_mismatch` (a number that only another company or fiscal year has): none in A
+  or B. Answers whose numbers rest on an uncited chunk: 4 in A, 9 in B.
+- Acceptance of qa_v3 (at most 1 additional wrong answer on the 13 unanswerable questions;
+  faithfulness not down more than 2 points): faithfulness B against A +1.4 points, passes.
+  Wrong answers on unanswerable: 0 in A, **2 in B (q032, q059): the criterion is not met**.
+  Neither is a hallucination: q032 says the filing does not disclose the dollar figure and
+  gives the 11% digital share (judge correctness 1.0); q059 declines the buy/sell call and
+  reports the repurchase price (0.5). The refusal flag is false because qa_v3 asks for the
+  declined call or a partial answer to carry `insufficient_evidence=false`, so the metric
+  `wrong_answer` (answered an unanswerable question) misreads them. Correctness on the
+  unanswerable questions is the same in baseline, A and B (0.962).
+- The faithfulness of 0.73 is the stricter v2 definition (support must be in the cited quotes):
+  32 of B's answers have an unsupported claim, mostly facts the model states beyond its quotes.
