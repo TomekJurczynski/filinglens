@@ -30,10 +30,12 @@ from filinglens.config import Settings
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
 
 TICKERS_MAX_AGE_S = 7 * 24 * 3600  # the list of companies changes slowly
 SUBMISSIONS_MAX_AGE_S = 6 * 3600  # a new filing may appear any day
+FACTS_MAX_AGE_S = 24 * 3600
 
 
 class EdgarError(Exception):
@@ -209,3 +211,8 @@ class EdgarClient:
         """Filings of `form` of one company, newest first (the `recent` part of submissions)."""
         data = self._get_json(SUBMISSIONS_URL.format(cik=cik), SUBMISSIONS_MAX_AGE_S)
         return parse_filings(cik, data, form)
+
+    def get_company_facts(self, cik: int) -> dict[str, Any]:
+        """All XBRL facts of a company (about 4 MB, cached for a day)."""
+        data: dict[str, Any] = self._get_json(COMPANYFACTS_URL.format(cik=cik), FACTS_MAX_AGE_S)
+        return data
