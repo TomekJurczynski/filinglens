@@ -9,6 +9,7 @@ from filinglens.core.llm import LLMInvalidOutputError, LLMUnavailableError
 from filinglens.retrieval.retriever import ModeNotAvailableError
 
 REQUEST_ID_HEADER = "X-Request-ID"
+TRACE_ID_HEADER = "X-Trace-Id"  # same value as the request id: the trace of that request
 
 
 class ApiError(Exception):
