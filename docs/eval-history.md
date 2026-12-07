@@ -402,7 +402,8 @@ noise above: correctness changed for 8 of 10 questions between runs of the same 
 | ladder rung 2 (document scopes), 80 dev questions (8 cache hits) | 1.17 |
 | Haiku calibration, 45 rated answers (Sonnet: 0.59) | 0.04 |
 | two-step agent, gate 1, 24 questions (1 cache hit) | 0.41 |
-| **total so far (v3 era)** | **10.19** |
+| context prefix (b), 80 dev questions, company scopes (14 cache hits) | 1.02 |
+| **total so far (v3 era)** | **11.21** |
 
 The ladder runs (rungs 1 and 2, about 1.2 each) stopped at the first judge call: the Anthropic
 credit balance was exhausted again (no money was spent on them).
@@ -670,3 +671,51 @@ by more than 3 points; false-refusal rate and missed-refusal rate each not worse
 (0.075 and 0.077) by more than 3 points. Otherwise the retrieval gain is recorded as not
 translating to answers (negative result) and (b) stays behind its flag. Differences of 1-2
 questions are noise.
+
+## Context prefix (b): threshold check and answer run (2026-12-07)
+
+**Step 1, relevance threshold** (`scripts/relevance_distribution.py`, no LLM; best vector cosine,
+hybrid_rerank, k=6, maximum over the question's companies):
+
+| group | n | production index: min / p10 / median / max | (b) index: min / p10 / median / max |
+|---|---|---|---|
+| off-topic (12 fixed questions) | 12 | 0.432 / 0.476 / 0.549 / 0.600 | 0.438 / 0.445 / 0.540 / 0.607 |
+| answerable dev | 67 | 0.663 / 0.699 / 0.763 / 0.840 | 0.672 / 0.730 / 0.787 / 0.884 |
+| on-topic unanswerable dev | 13 | 0.684 / 0.698 / 0.746 / 0.800 | 0.711 / 0.713 / 0.779 / 0.809 |
+
+The prefix raises the answerable and unanswerable questions by about 0.02-0.03 and the top of the
+off-topic group by 0.007: the gap between the highest off-topic question and the lowest answerable
+one stays about the same (0.063 before, 0.065 after). By the pre-registered rule 0.63 is kept:
+every off-topic question is below it (maximum 0.607) and every answerable dev question is above
+it (minimum 0.672). The margin is narrow on both sides, and the two highest off-topic questions
+under both indexes are the ones that name a company ("Which song does Walmart's CEO sing in the
+shower?", "What is Apple's favourite pizza topping?"): a company name alone brings the cosine close
+to the threshold. The original calibration (off-topic 0.48-0.56) used a different, easier set; this
+set is stricter and the margin to 0.63 is 0.023 (b) against 0.030.
+
+**Step 2, answers** (80 dev questions, company scopes, `qa_v4` + facts, Sonnet judge v3, 0.63;
+generator 0.124 USD, judge 1.02 USD, no stop):
+
+| | rung 1 | (b) context prefix |
+|---|---|---|
+| correctness | 0.700 | 0.700 |
+| binary faithfulness | 85.1% (n=67) | 85.9% (n=64) |
+| faithfulness (fraction) | 0.941 | 0.947 |
+| false-refusal rate | 0.075 | **0.119** |
+| missed-refusal rate | 0.077 | 0.077 |
+| refusal accuracy | 0.925 | 0.887 |
+| citation validity | 0.911 | 0.879 |
+
+Paired correctness against rung 1: **6 wins / 5 losses / 69 ties** (needed wins >= 1.5 x losses,
+so at least 8 against 5). The false-refusal rate is 4.4 points worse (limit 3 points). Five more
+answerable questions were refused (8 against 5): q018, q019, q038, q081 and q088 changed from a
+correct answer to a refusal, q005 and q092 went the other way; refusal causes under (b): guard
+no_citations 3, guard number 2, guard quote_not_found 3.
+
+**Decision per the pre-registered rule: (b) is not accepted.** Two of its three conditions fail
+(paired wins, false-refusal rate); faithfulness and missed refusals pass. The retrieval gain
+(Hit@5 0.754 to 0.836 overall, 0.521 to 0.708 on multi_hop + comparison) does NOT translate to
+answer correctness (0.700 both) and slightly raises refusals. The index with the prefix stays
+behind `--context-prefix` and is not adopted; the production index is unchanged. Possible reasons
+(not tested): the extra chunks the prefix brings are not the ones the model cites, and more of
+the model's answers fail the citation guard on them.
