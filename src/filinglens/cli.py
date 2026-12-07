@@ -246,6 +246,9 @@ def eval_answers(
     tag: Annotated[str, typer.Option(help="Label of the run")] = "",
     out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
     final: Annotated[bool, typer.Option(help="Allow the test split (final report only)")] = False,
+    prompt: Annotated[
+        str, typer.Option(help="Answer prompt, e.g. qa_v3 (default: qa_v1, or qa_v2 with --facts)")
+    ] = "",
     run_id: Annotated[
         str, typer.Option(help="Name of the run and of its journal (default: date_commit_tag)")
     ] = "",
@@ -341,6 +344,7 @@ def eval_answers(
         on_result=show,
         facts_of=(lambda company: deps.facts_for(manifest, company)) if facts else None,
         skip=done,
+        prompt_version=prompt or None,
     )
     by_id = {r.question_id: r for r in [*previous, *fresh]}
     results = [by_id[r.id] for r in records if r.id in by_id]  # dataset order
@@ -355,6 +359,7 @@ def eval_answers(
             "k": settings.top_k_final,
             "min_relevance": settings.min_relevance_score,
             "facts": facts,
+            "prompt": prompt or ("qa_v2" if facts else "qa_v1"),
             "chunk_size": settings.chunk_size,
             "max_cost_usd": max_cost,
             "finished": len(results),
