@@ -191,20 +191,15 @@ def test_refusing_an_unanswerable_question_is_correct_and_has_no_faithfulness_sc
     assert result.outcome == "correct_refusal" and result.faithfulness is None  # no claims
 
 
-def test_a_refusal_that_states_facts_the_evidence_lacks_is_not_faithful() -> None:
+def test_a_refusal_that_states_facts_without_a_citation_becomes_the_standard_text() -> None:
     flagged = gen(
         "Walmart's sales rose 5%.", [("w1", "Tariffs on imported goods")], insufficient=True
     )
-    judge = FakeLLM(
-        [
-            json.dumps({"rationale": "partly", "score": 0.5}),
-            json.dumps({"claims": [{"claim": "sales rose 5%", "supported": False}]}),
-        ]
-    )
+    judge = FakeLLM([json.dumps({"rationale": "refused", "score": 0})])
     [result] = run_answers([record()], StubRetriever(), FakeLLM([flagged]), judge, mode="vector")
-    assert result.refused and result.cited == []  # the guard showed the text, without citations
-    assert result.faithfulness == 0.0 and "sales rose 5%" in result.faithfulness_detail
-    assert {r["chunk_id"] for r in result.evidence} >= {"w1"}  # what the judge was shown
+    # the refusal went through the full guard (ADR 0007): the number 5 has no source
+    assert result.refused and result.answer == INSUFFICIENT and result.cited == []
+    assert result.faithfulness is None and len(judge.calls) == 1  # only correctness
 
 
 def test_the_bare_standard_refusal_is_not_judged_for_faithfulness() -> None:

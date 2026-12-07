@@ -277,3 +277,37 @@ they are partial answers (q032 says the filing does not disclose the dollar figu
 hallucinations. The owner decided to keep qa_v3. The metric is reported both ways from now on:
 `wrong_answer` as defined (an answer where a refusal was due) and the correctness the judge gives
 on the unanswerable questions.
+
+### Judge v3: re-judging the 45 rated answers and re-scoring the runs (2026-12-07)
+
+**Agreement with the owner's ratings** (judge v3, evidence re-retrieved; cost 0.37 + 0.22 USD).
+These 45 answers were used to tune the prompt, so this is a sanity check, not an independent
+estimate:
+
+| sample | correctness exact | within 0.5 | faithfulness | overall | differences |
+|---|---|---|---|---|---|
+| first 30 | 93% (was 70% with v1, 90% with v2) | 100% | 86% (n=14; v2: 71%) | 90% | q050 (human not faithful, judge 1.00), q099 (human faithful, judge 0.80); correctness: q074 (judge 0.5, human 1.0), q097 (judge 0.0, human 0.5) |
+| sample b (15) | 93% | 100% | 87% (n=15; v2: 71%) | 90% | q023, q036 (human not faithful, judge 1.00: the false absence claims the owner flagged); q100 correctness (judge 0.0, human 0.5) |
+
+q023 and q036 are the cases where the judge is now more lenient than the owner. Both answers say
+that the filing does not state something the filing does contain. Under the v3 rule an absence
+claim is supported when none of the retrieved evidence contains the thing, so the judge accepts
+them and the error is left to correctness (and to the prompt rule added with qa_v4: say "the
+retrieved excerpts do not contain X", never "the filing does not disclose X").
+
+**Baseline, A and B re-scored with judge v3** (judge calls only, no regeneration; the evidence
+was retrieved again with the local models and every cited quote was found again; judge cost 0.92,
+1.01 and 1.08 USD). All three columns now have the same judge:
+
+| run | faithfulness (fraction / binary "no unsupported claim") | correctness all / answered / answerable | refusal acc. | false refusal | missed | answers with interpretation beyond evidence |
+|---|---|---|---|---|---|---|
+| baseline (qa_v1, old number rule) | 0.962 / 87% (n=62) | 0.613 / 0.829 / 0.537 | 0.675 | 0.388 | 0.000 | 6 |
+| A (qa_v1, new number rule) | 0.933 / 79% (n=68) | 0.665 / 0.841 / 0.606 | 0.722 | 0.333 | 0.000 | 6 |
+| B (qa_v3) | 0.940 / 82% (n=72) | 0.703 / 0.791 / 0.652 | 0.810 | 0.197 | 0.154 | 11 |
+
+On the 13 unanswerable questions: wrong_answer (answered where a refusal was due) 0 in the
+baseline, 0 in A, 2 in B (q032, q059: partial answers); the judge's correctness on those 13 is
+1.000, 0.962 and 0.962. Both views are reported from now on. Faithfulness fell against the v1
+baseline column (0.954) because the judge is now stricter about claims beyond the evidence, but
+it rose against v2 (0.727 / 0.741) because evaluative phrases no longer count. Run B is the best
+of the three on correctness (+9 points over the baseline overall) and refusal accuracy.

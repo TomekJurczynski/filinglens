@@ -64,8 +64,8 @@ log = structlog.get_logger()
 PLAN_PROMPT = "agent_plan_v1"
 ACT_PROMPT = "agent_act_v1"
 REFLECT_PROMPT = "agent_reflect_v1"
-REPORT_PROMPT = "report_v1"
-QA_PROMPT = "qa_v3"
+REPORT_PROMPT = "report_v2"
+QA_PROMPT = "qa_v4"
 MAX_CALLS_PER_STEP = 3
 PLAN_ATTEMPTS = 2
 MAX_SYNTHESIS_CHUNKS = 10
@@ -434,11 +434,12 @@ def build_graph(deps: AgentDeps) -> Any:
     # --- guard -----------------------------------------------------------------------------
 
     def guard(state: AgentState) -> dict[str, Any]:
-        evidence = state.get("evidence", {})
         companies = state["companies"]
         facts = _facts_block(companies, deps)
-        year = max((c.year for c in evidence.values()), default=0)
+        year = max((c.year for c in state.get("evidence", {}).values()), default=0)
         extra = [src] if (src := facts_source(", ".join(companies), facts, year)) else []
+        # the facts block can be cited (ADR 0007), so it is a source like any chunk
+        evidence = {**state.get("evidence", {}), **{c.chunk_id: c for c in extra}}
         if state["task"] == "report":
             risks: list[Finding] = []
             growth: list[Finding] = []
@@ -490,7 +491,7 @@ def build_graph(deps: AgentDeps) -> Any:
         answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
         dropped = 0
         qa_notes: list[str] = []
-        if not evidence:
+        if not state.get("evidence"):
             qa_notes.append("refusal: no evidence passed the relevance gate")
         elif not isinstance(output, QAOutput):
             qa_notes.append("refusal: the model gave no usable answer")
@@ -499,10 +500,10 @@ def build_graph(deps: AgentDeps) -> Any:
                 output.answer, output.citations, evidence, extra, state["question"]
             )
             dropped = len(checked.dropped)
-            if output.insufficient_evidence:
-                qa_notes.append("refusal: the model itself said the evidence is insufficient")
-                answer = Answer(answer=output.answer, citations=[], insufficient_evidence=True)
-            elif checked.ok:
+            if checked.ok:
+                # a refusal in the model's own words passes the same guard (ADR 0007)
+                if output.insufficient_evidence:
+                    qa_notes.append("the model said the evidence is insufficient, with citations")
                 answer = Answer(
                     answer=output.answer,
                     citations=[
@@ -513,8 +514,13 @@ def build_graph(deps: AgentDeps) -> Any:
                         )
                         for c in checked.kept
                     ],
-                    insufficient_evidence=False,
+                    insufficient_evidence=output.insufficient_evidence,
                     periods=periods_of([evidence[c.chunk_id] for c in checked.kept]),
+                )
+            elif output.insufficient_evidence:
+                qa_notes.append(
+                    "refusal: the model said the evidence is insufficient (standard text shown): "
+                    + _drop_note("refusal", checked)
                 )
             else:
                 qa_notes.append("refusal by the guard: " + _drop_note("answer", checked))

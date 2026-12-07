@@ -82,6 +82,8 @@ def periods_of(chunks: Sequence[Chunk]) -> list[Period]:
     """Fiscal periods of the cited sources, filled by code from chunk metadata."""
     seen: dict[tuple[str, int], Period] = {}
     for c in chunks:
+        if c.chunk_id == FACTS_CHUNK_ID:
+            continue  # the facts block has no period of its own
         seen.setdefault(
             (c.company, c.year),
             Period(company=c.company, fiscal_year=c.year, period_end=c.period_end),
@@ -125,20 +127,19 @@ def answer_question(
         )
         output, response = llm.complete_structured([Message(role="user", content=prompt)], QAOutput)
         model, cost = response.model, response.cost_usd
-        evidence = {h.chunk.chunk_id: h.chunk for h in hits}
         year = max((h.chunk.year for h in hits), default=0)
         extra = [src] if (src := facts_source(company, facts, year)) else []
+        # the facts block can be cited (ADR 0007), so it is a source like any chunk
+        evidence = {h.chunk.chunk_id: h.chunk for h in hits} | {c.chunk_id: c for c in extra}
         result = verify_text(output.answer, output.citations, evidence, extra, question)
         dropped = len(result.dropped)
         for item in result.dropped:
             log.info("citation_dropped", chunk_id=item.chunk_id, reason=item.reason.value)
         if result.unsupported_numbers:
             log.info("answer_numbers_unsupported", numbers=result.unsupported_numbers)
-        cited = [evidence[c.chunk_id] for c in result.kept]
-        if output.insufficient_evidence:
-            # the model itself says it cannot answer: nothing to verify, show what it kept
-            answer = Answer(answer=output.answer, citations=[], insufficient_evidence=True)
-        elif result.ok:
+        if result.ok:
+            # a refusal in the model's own words passes the same guard (ADR 0007): it keeps its
+            # text only when it has a valid citation and no unsourced number
             answer = Answer(
                 answer=output.answer,
                 citations=[
@@ -149,8 +150,8 @@ def answer_question(
                     )
                     for c in result.kept
                 ],
-                insufficient_evidence=False,
-                periods=periods_of(cited),
+                insufficient_evidence=output.insufficient_evidence,
+                periods=periods_of([evidence[c.chunk_id] for c in result.kept]),
             )
         else:  # no valid citation, or a number nobody can source: the claim does not stand
             answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
