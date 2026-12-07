@@ -349,3 +349,50 @@ def test_report_page_groups_findings_by_severity_and_shows_the_removed_count() -
     assert any("2 findings removed by the citation check" in c for c in captions(at))
     # two findings cite the same chunk: both get their own excerpt button (distinct keys)
     assert sum(b.label == "Show full excerpt" for b in at.button) >= 3
+
+
+# --- evaluation page -----------------------------------------------------------------------------
+
+
+def _result(commit: str, hit5: float) -> dict[str, Any]:
+    return {
+        "kind": "retrieval",
+        "created_at": "2026-12-07T10:00:00",
+        "tag": "",
+        "git": {"commit": commit, "dirty": False},
+        "config": {"mode": "hybrid"},
+        "dataset": {"file": "qa_v1.jsonl", "sha256": "d1", "split": "dev"},
+        "metrics": {"overall": {"n": 1, "hit@5": hit5, "mrr": 0.5}},
+        "questions": [{"id": "q001", "category": "factual", "scores": {"hit@5": hit5}}],
+    }
+
+
+def test_evaluation_tab_compares_two_runs_and_lists_the_regressed_question(tmp_path: Path) -> None:
+    import os
+
+    for i, (commit, hit5) in enumerate((("aaa1111", 1.0), ("bbb2222", 0.0))):
+        path = tmp_path / f"run{i}.json"
+        path.write_text(json.dumps(_result(commit, hit5)), encoding="utf-8")
+        os.utime(path, (1_000 + i, 1_000 + i))  # run1 is the newest
+    at = AppTest.from_file(str(APP), default_timeout=30)
+    at.session_state["api_client"] = api(
+        routes(**{"/companies": httpx.Response(200, json=COMPANIES)})
+    )
+    at.session_state["results_dir"] = str(tmp_path)
+    at.run()
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert (
+        "aaa1111 hybrid  ->  bbb2222 hybrid" in text
+        and "- q001 (factual): hit@5 1.00 -> 0.00" in text
+    )
+
+
+def test_evaluation_tab_asks_for_a_first_run_when_there_are_none(tmp_path: Path) -> None:
+    at = AppTest.from_file(str(APP), default_timeout=30)
+    at.session_state["api_client"] = api(
+        routes(**{"/companies": httpx.Response(200, json=COMPANIES)})
+    )
+    at.session_state["results_dir"] = str(tmp_path)
+    at.run()
+    assert any("make eval" in i.value for i in at.info)

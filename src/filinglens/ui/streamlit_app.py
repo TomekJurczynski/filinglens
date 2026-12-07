@@ -1,11 +1,19 @@
 """Streamlit UI: a thin client of the API (docs/03, chapter 9). Run with `make ui`."""
 
 import time
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
 from filinglens.config import get_settings
+from filinglens.evals.compare import (
+    ComparisonError,
+    compare,
+    list_results,
+    load_result,
+)
+from filinglens.evals.compare import markdown as comparison_markdown
 from filinglens.ui.api_client import ApiClient, ApiProblem, wait_for_job
 from filinglens.ui.view import (
     DISCLAIMER,
@@ -202,18 +210,41 @@ def report_tab(client: ApiClient) -> None:
         st.caption(report_line(report, meta, result.cost_usd))
 
 
+def evaluation_tab() -> None:
+    """Compare two evaluation runs from evals/results/ (files, no API call)."""
+    st.subheader("Evaluation runs")
+    folder = Path(st.session_state.get("results_dir", "evals/results"))
+    files = list_results(folder)
+    if len(files) < 2:
+        st.info(f"Need at least two result files in {folder}. Run `make eval` first.")
+        return
+    columns = st.columns(2)
+    base = columns[0].selectbox("Base run", files, index=1, format_func=lambda p: p.name)
+    new = columns[1].selectbox("New run", files, index=0, format_func=lambda p: p.name)
+    try:
+        comparison = compare(load_result(base), load_result(new))
+    except ComparisonError as error:
+        st.warning(str(error))
+        return
+    st.markdown(comparison_markdown(comparison))
+
+
 def main() -> None:
     st.set_page_config(page_title="FilingLens", page_icon=None, layout="wide")
     st.title("FilingLens")
     st.caption("Due diligence questions over 10-K filings, with citations checked by code.")
     client = get_client()
-    companies, questions, reports = st.tabs(["Companies", "Questions", "Report"])
+    companies, questions, reports, evaluation = st.tabs(
+        ["Companies", "Questions", "Report", "Evaluation"]
+    )
     with companies:
         companies_tab(client)
     with questions:
         questions_tab(client)
     with reports:
         report_tab(client)
+    with evaluation:
+        evaluation_tab()
     st.divider()
     st.caption(DISCLAIMER)
 
