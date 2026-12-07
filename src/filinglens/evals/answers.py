@@ -104,6 +104,8 @@ class AnswerResult:
     category: str
     author: str
     answerable: bool
+    question: str = ""
+    reference: str = ""
     answer: str = ""
     refused: bool = False
     outcome: str = ""
@@ -134,7 +136,14 @@ def answer_one(
 ) -> AnswerResult:
     scoped = ScopedRetriever(retriever, scopes_for(record))
     recorder = RecordingLLM(generator)
-    result = AnswerResult(record.id, record.category, record.author, record.answerable)
+    result = AnswerResult(
+        record.id,
+        record.category,
+        record.author,
+        record.answerable,
+        record.question,
+        record.reference_answer,
+    )
     answer, meta = answer_question(
         record.question,
         company=", ".join(record.companies),

@@ -328,5 +328,91 @@ def eval_answers(
     typer.echo(answers_markdown(document))
 
 
+CALIBRATION_DIR = Path("evals/calibration")
+
+
+@app.command("judge-sample")
+def judge_sample(
+    answers: Annotated[Path, typer.Option(help="answers.json written by eval-answers")],
+    n: Annotated[int, typer.Option(help="How many answers to rate by hand")] = 30,
+) -> None:
+    """Pick the answers the owner rates by hand to calibrate the judges (dev split only)."""
+    import json
+
+    from filinglens.evals.calibration import pick_sample, write_jsonl
+
+    document = json.loads(answers.read_text(encoding="utf-8"))
+    if document["dataset"]["split"] != "dev":
+        typer.echo("Calibrate on the dev split only.", err=True)
+        raise typer.Exit(code=2)
+    sample = pick_sample(document["questions"], n=n)
+    write_jsonl(CALIBRATION_DIR / "sample.jsonl", sample)
+    typer.echo(f"{len(sample)} answers saved. Next: filinglens judge-rate")
+
+
+@app.command("judge-rate")
+def judge_rate() -> None:
+    """Rate the sampled answers: one key for correctness, one for faithfulness. Resumable."""
+    import click
+
+    from filinglens.evals.calibration import read_jsonl, to_scale, write_jsonl
+
+    sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+    path = CALIBRATION_DIR / "ratings.jsonl"
+    ratings = read_jsonl(path)
+    done = {r["question_id"] for r in ratings}
+    todo = [q for q in sample if q["question_id"] not in done]
+    typer.echo(
+        f"{len(done)} rated, {len(todo)} to go. Keys: correctness 1 / 5 (half) / 0, q = quit."
+    )
+    for number, q in enumerate(todo, start=len(done) + 1):
+        typer.echo("\n" + "=" * 70)
+        typer.echo(f"[{number}/{len(sample)}] {q['question_id']} ({q['category']})")
+        typer.echo(f"QUESTION:  {q['question']}")
+        typer.echo(f"REFERENCE: {q['reference']}")
+        typer.echo(f"ANSWER:    {q['answer']}")
+        for cited in q["cited"]:
+            typer.echo(f"  QUOTE {cited}")
+        typer.echo("Is the answer correct compared with the reference? [1 yes / 5 half / 0 no / q]")
+        key = click.getchar().lower()
+        while key != "q" and to_scale(key) is None:
+            key = click.getchar().lower()
+        if key == "q":
+            break
+        faithful: bool | None = None
+        if not q["refused"]:
+            typer.echo("Is EVERY claim of the answer backed by the quotes shown? [y / n / q]")
+            answer_key = click.getchar().lower()
+            while answer_key not in ("y", "n", "q"):
+                answer_key = click.getchar().lower()
+            if answer_key == "q":
+                break
+            faithful = answer_key == "y"
+        ratings.append(
+            {"question_id": q["question_id"], "correctness": to_scale(key), "faithful": faithful}
+        )
+        write_jsonl(path, ratings)  # after every rating: quitting never loses work
+    typer.echo(f"\nSaved {len(ratings)} ratings to {path}")
+
+
+@app.command("judge-agreement")
+def judge_agreement() -> None:
+    """Compare the manual ratings with the judges (target: at least 85% agreement)."""
+    from filinglens.evals.calibration import agreement, read_jsonl
+
+    result = agreement(
+        read_jsonl(CALIBRATION_DIR / "ratings.jsonl"), read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+    )
+    faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
+    typer.echo(f"rated: {result.n}")
+    typer.echo(f"correctness exact:       {result.correctness_exact:.0%}")
+    typer.echo(f"correctness within 0.5:  {result.correctness_within_half:.0%}")
+    typer.echo(f"faithfulness (n={result.faithfulness_n}): {faithful}")
+    typer.echo(f"overall (mean of exact correctness and faithfulness): {result.overall:.0%}")
+    for line in result.disagreements:
+        typer.echo(f"  differs: {line}")
+    typer.echo("PASS (>= 85%)" if result.overall >= 0.85 else "BELOW 85%: improve the judge prompt")
+
+
 if __name__ == "__main__":
     app()
