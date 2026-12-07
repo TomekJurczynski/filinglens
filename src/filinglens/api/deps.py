@@ -7,13 +7,16 @@ from datetime import date
 from functools import cached_property
 from pathlib import Path
 
+from filinglens.agent.tools import IngestOutcome, ToolBox
 from filinglens.api.jobs import JobStore
 from filinglens.config import Settings
 from filinglens.core.interfaces import LLMClient, Retriever, VectorStore
 from filinglens.core.llm import LiteLLMClient
+from filinglens.ingestion.edgar import EdgarClient
 from filinglens.ingestion.embeddings import Embedder, SentenceTransformerEmbedder
 from filinglens.ingestion.facts import FactsStore, facts_text
 from filinglens.ingestion.manifest import Manifest, manifest_path, read_manifest
+from filinglens.ingestion.pipeline import KNOWN_COMPANIES as KNOWN_TICKERS
 from filinglens.retrieval.bm25_index import Bm25Provider
 from filinglens.retrieval.reranker import CrossEncoderReranker, Reranker
 from filinglens.retrieval.retriever import HybridRetriever
@@ -29,6 +32,10 @@ class Deps:
     embedder_factory: Callable[[], Embedder] | None = None
     llm_factory: Callable[[], LLMClient] | None = None
     reranker_factory: Callable[[], Reranker] | None = None
+    edgar_factory: Callable[[], EdgarClient] | None = None
+    edgar_ingester: Callable[[str, str, int | None], IngestOutcome] | None = (
+        None  # set by the router
+    )
     jobs: JobStore = field(default_factory=JobStore)
     ingest_lock: threading.Lock = field(default_factory=threading.Lock)  # one ingestion at a time
     _cache: dict[str, object] = field(default_factory=dict)
@@ -85,6 +92,12 @@ class Deps:
         return LiteLLMClient.from_settings(self.settings)
 
     @cached_property
+    def edgar(self) -> EdgarClient:
+        if self.edgar_factory:
+            return self.edgar_factory()
+        return EdgarClient.from_settings(self.settings)
+
+    @cached_property
     def facts_store(self) -> FactsStore:
         return FactsStore(self.settings.facts_db)
 
@@ -103,3 +116,32 @@ class Deps:
                     periods.add((first.year, first.period_end))
             self._cache[key] = sorted(periods)
         return facts_text(self.facts_store, company, self._cache[key])  # type: ignore[arg-type]
+
+    def periods_of(self, manifest: Manifest, company: str) -> list[tuple[int, date]]:
+        """(fiscal year, period end) of every indexed 10-K of a company."""
+        entry = manifest.companies.get(company)
+        if entry is None:
+            return []
+        store = self.store(manifest)
+        periods: set[tuple[int, date]] = set()
+        for doc_id in entry.doc_ids:
+            first = next(iter(store.chunks_of({"doc_id": doc_id})), None)
+            if first is not None and first.period_end is not None:
+                periods.add((first.year, first.period_end))
+        return sorted(periods)
+
+    def toolbox(self, manifest: Manifest, *, search_mode: str = "hybrid") -> ToolBox:
+        """The tools of the agent over the current index (docs/01, section 7.1)."""
+        facts = self.facts_store if Path(self.settings.facts_db).exists() else None
+        return ToolBox(
+            retriever=self.retriever(manifest),
+            companies=lambda: sorted(manifest.companies),
+            tickers={
+                c: next(iter(sorted(t for t in KNOWN_TICKERS if KNOWN_TICKERS[t] == c)), "")
+                for c in manifest.companies
+            },
+            periods_of=lambda company: self.periods_of(manifest, company),
+            facts=facts,
+            search_mode=search_mode,
+            ingest=self.edgar_ingester,
+        )

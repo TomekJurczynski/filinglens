@@ -11,13 +11,20 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, Response, UploadFile
+from pydantic import BaseModel, Field
 
+from filinglens.agent.tools import IngestOutcome
 from filinglens.api.deps import Deps
 from filinglens.api.errors import ApiError
 from filinglens.core.api_schemas import IngestJob
-from filinglens.ingestion.manifest import manifest_path, new_manifest, write_manifest
+from filinglens.ingestion.manifest import (
+    manifest_path,
+    new_manifest,
+    write_manifest,
+)
 from filinglens.ingestion.pipeline import (
     IngestResult,
+    company_for,
     ingest_html_text,
     ingest_pdf_file,
     register_results,
@@ -61,6 +68,12 @@ async def _read_limited(upload: UploadFile, limit_bytes: int) -> bytes:
                 "file_too_large", 413, f"The file is larger than {limit_bytes // 2**20} MB."
             )
     return bytes(data)
+
+
+class EdgarIngestRequest(BaseModel):
+    ticker: str = Field(pattern=r"^[A-Za-z]{1,6}$", description="For example AAPL")
+    form: Literal["10-K"] = "10-K"
+    year: int | None = Field(default=None, ge=1990, le=2100, description="Fiscal year")
 
 
 def install_ingest_routes(app: FastAPI, deps: Deps) -> None:
@@ -136,6 +149,57 @@ def install_ingest_routes(app: FastAPI, deps: Deps) -> None:
         register_results(manifest, [result])
         write_manifest(path, manifest)
         return result
+
+    def ingest_edgar(ticker: str, form: str, year: int | None) -> IngestOutcome:
+        """Download a 10-K from SEC EDGAR and index it (one at a time, like an upload).
+
+        Used by the endpoint below and by the agent tool `fetch_from_sec_edgar`."""
+        client = deps.edgar
+        filings = client.list_filings(client.resolve_cik(ticker), form)
+        if year is not None:
+            filings = [f for f in filings if f.report_date and f.report_date.year == year]
+        if not filings:
+            wanted = f" for fiscal year {year}" if year else ""
+            raise LookupError(f"SEC has no {form} of {ticker.upper()}{wanted}")
+        filing = filings[0]
+        fiscal_year = (filing.report_date or filing.filing_date).year
+        doc_id = f"{ticker.lower()}_{form}_{fiscal_year}"
+        known = deps.manifest()
+        entry = known.companies.get(company_for(ticker)) if known else None
+        if entry is not None and doc_id in entry.doc_ids:
+            return IngestOutcome("already_indexed", doc_id, 0)
+        html = client.get_filing_html(filing)
+        folder = settings.data_dir / "uploads" / f"edgar-{doc_id}"
+        folder.mkdir(parents=True, exist_ok=True)
+        payload = folder / "filing.html"
+        try:
+            payload.write_text(html, encoding="utf-8")
+            with deps.ingest_lock:
+                result = _ingest("html", payload, doc_id, ticker, form, fiscal_year)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        return IngestOutcome("indexed", result.doc_id, result.chunks)
+
+    deps.edgar_ingester = ingest_edgar
+
+    def run_edgar_job(job_id: str, request: EdgarIngestRequest) -> None:
+        deps.jobs.update(job_id, status="running")
+        try:
+            outcome = ingest_edgar(request.ticker, request.form, request.year)
+            deps.jobs.update(
+                job_id, status="done", doc_id=outcome.doc_id, chunks=outcome.chunks or None
+            )
+        except Exception as error:
+            deps.jobs.update(job_id, status="failed", error=str(error) or type(error).__name__)
+            log.warning("edgar_ingest_failed", job_id=job_id, error=str(error))
+
+    @app.post("/ingest/edgar", status_code=202)
+    async def ingest_from_edgar(
+        body: EdgarIngestRequest, background: BackgroundTasks
+    ) -> dict[str, str]:
+        job = deps.jobs.create()
+        background.add_task(run_edgar_job, job.job_id, body)
+        return {"job_id": job.job_id, "status": job.status}
 
     @app.post("/ingest", status_code=202)
     async def ingest(
