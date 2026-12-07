@@ -719,3 +719,50 @@ answer correctness (0.700 both) and slightly raises refusals. The index with the
 behind `--context-prefix` and is not adopted; the production index is unchanged. Possible reasons
 (not tested): the extra chunks the prefix brings are not the ones the model cites, and more of
 the model's answers fail the citation guard on them.
+
+Note on the threshold (owner's decision, 2026-12-07): 0.63 stays, with a narrow margin to record:
+the highest off-topic question is 0.607 (0.600 on the production index) and the lowest
+answerable / on-topic-unanswerable questions are 0.672 / 0.711 (0.663 / 0.684). A question that
+names a company but asks something unrelated comes within 0.03 of the threshold. A new index (a
+different embedding model, chunking or prefix) needs the distributions measured again before it
+is used.
+
+## Failure analysis of rung 1 (saved results only, no LLM, 2026-12-07)
+
+`scripts/failure_analysis.py` on `2026-12-07_a13a6f8_answers_dev-qa-v4-company-scopes` (80 dev
+questions, 34 answers with judge correctness below 1; it reuses the saved answers, judge results
+and retrieved chunks, nothing is called). Cause = the first rule that applies (see the script):
+(a) a gold evidence quote is in none of the retrieved chunks, (b) all gold retrieved and the
+answer is still wrong or incomplete, (c) all gold retrieved but the guard replaced the answer or
+dropped a citation, (d) all gold retrieved and the model refused, (e) other (unanswerable
+question, or no gold entry).
+
+| group | a_retrieval | b_synthesis | c_guard | d_refusal | e_other | total |
+|---|---|---|---|---|---|---|
+| multi_hop | 12 | 0 | 0 | 0 | 0 | 12 |
+| comparison | 8 | 0 | 0 | 0 | 0 | 8 |
+| others | 10 | 2 | 1 | 0 | 1 | 14 |
+| all | 30 | 2 | 1 | 0 | 1 | 34 |
+
+a_retrieval: examples q001, q002, q005
+b_synthesis: examples q064, q082
+c_guard: examples q041
+d_refusal: examples -
+e_other: examples q059
+
+a_retrieval:all 19, a_retrieval:some 11, b_synthesis: 2, c_guard:replaced:guard:quote_not_found 1, e_other:unanswerable 1
+
+Gold coverage (answerable questions, share of gold quotes in the retrieved chunks):
+  correctness 1: n=34, mean coverage 0.75, all gold found 20, no gold found 4
+  correctness < 1: n=33, mean coverage 0.22, all gold found 3, no gold found 19
+
+How to read it. The categories overlap in practice: a refusal whose gold was never retrieved is
+counted as (a), because the retrieval is the first failure. "No gold found" is a strict test (a
+question has 1-5 gold quotes; the answer may be right from a different passage or from the facts
+block), so (a) is an upper bound of the share caused by retrieval; the coverage lines show how
+strongly it separates good from bad answers: answers with correctness 1 had 75% of their gold
+quotes retrieved on average and 20 of 34 had all of them, answers below 1 had 22% and 3 of 33
+had all, and 19 of 33 had none. Retrieval is per company over all indexed years, k=6 chunks for
+the whole company, so for a question with 3-5 gold passages in two filings the six slots cannot
+hold them. The analysis only reports where the failures are; no experiment is proposed or run
+here.
