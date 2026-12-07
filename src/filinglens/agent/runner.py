@@ -37,6 +37,23 @@ def stratified_subset(records: Sequence[QARecord], n: int) -> list[QARecord]:
     return sorted(chosen, key=lambda r: r.id)
 
 
+def hard_plus_simple(records: Sequence[QARecord], simple: int) -> list[QARecord]:
+    """Every multi_hop and comparison question, plus `simple` others spread evenly over the
+    factual, numeric, unanswerable and adversarial ones (in dataset order, so it is stable)."""
+    hard = [r for r in records if r.category in ("comparison", "multi_hop")]
+    pools: dict[str, list[QARecord]] = defaultdict(list)
+    for record in records:
+        if record.category not in ("comparison", "multi_hop"):
+            pools[record.category].append(record)
+    order = ("factual", "numeric", "unanswerable", "adversarial")
+    chosen: list[QARecord] = []
+    while len(chosen) < min(simple, sum(len(p) for p in pools.values())):
+        for category in order:
+            if pools[category] and len(chosen) < simple:
+                chosen.append(pools[category].pop(0))
+    return sorted([*hard, *chosen], key=lambda r: r.id)
+
+
 def summary_row(record: QARecord, result: AgentResult) -> dict[str, Any]:
     answer = result.result
     return {
@@ -58,6 +75,8 @@ def summary_row(record: QARecord, result: AgentResult) -> dict[str, Any]:
         "guard_notes": result.guard_notes,
         "answer": getattr(answer, "answer", ""),
         "cited": [f"{c.source_label} | {c.quote}" for c in getattr(answer, "citations", [])],
+        "evidence": result.evidence,
+        "facts": result.facts,
     }
 
 

@@ -383,6 +383,10 @@ def agent_run(
     companies: Annotated[str, typer.Option(help="Companies of the question, comma-separated")] = "",
     subset: Annotated[int, typer.Option(help="Run N stratified dev questions (COSTS MONEY)")] = 0,
     max_cost: Annotated[float, typer.Option(help="Cost cap of one run in USD")] = 0.0,
+    hard_plus: Annotated[
+        int, typer.Option(help="With --subset: every multi_hop and comparison question plus N")
+    ] = -1,
+    ids: Annotated[str, typer.Option(help="Run exactly these dev question ids (COSTS MONEY)")] = "",
     judge: Annotated[bool, typer.Option(help="Judge the subset answers too (COSTS MONEY)")] = False,
     out: Annotated[Path, typer.Option(help="JSON file for the subset run")] = Path(
         "evals/agent/agent_inspection.json"
@@ -396,6 +400,7 @@ def agent_run(
     from filinglens.agent.runner import (
         distribution,
         dump,
+        hard_plus_simple,
         limits_from_settings,
         stratified_subset,
         summary_row,
@@ -447,10 +452,17 @@ def agent_run(
         typer.echo(
             f"stopped: {result.stop_reason} after {result.steps} steps, ${result.cost_usd:.4f}"
         )
-    elif subset:
+    elif subset or ids or hard_plus >= 0:
         records = [r for r in load_dataset(Path("evals/datasets/qa_v1.jsonl")) if r.split == "dev"]
+        if ids:
+            wanted = {i.strip() for i in ids.split(",") if i.strip()}
+            picked = [r for r in records if r.id in wanted]
+        elif hard_plus >= 0:
+            picked = hard_plus_simple(records, hard_plus)
+        else:
+            picked = stratified_subset(records, subset)
         rows = []
-        for record in stratified_subset(records, subset):
+        for record in picked:
             result = run_agent(
                 agent_deps(), "question", sorted({c for c in record.companies}), record.question
             )
@@ -464,7 +476,7 @@ def agent_run(
 
             judged, judge_cost = rejudge(rows, LiteLLMClient.judge_from_settings(settings))
             rows = [
-                {**r, **{k: j[k] for k in ("correctness", "faithfulness")}}
+                {**r, **{k: j[k] for k in ("correctness", "faithfulness", "interpretations")}}
                 for r, j in zip(rows, judged, strict=True)
             ]
             typer.echo(f"judge cost ${judge_cost:.4f}")

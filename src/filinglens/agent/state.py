@@ -36,8 +36,18 @@ class Gap(BaseModel):
     query: str
 
 
+class VerdictOut(BaseModel):
+    """The model's claim that the evidence answers one unit; the code verifies the chunk ids."""
+
+    area: str
+    company: str
+    fiscal_year: int | None = None
+    answered: bool
+    chunk_ids: list[str] = Field(default_factory=list)
+
+
 class ReflectOutput(BaseModel):
-    done: bool = False
+    verdicts: list[VerdictOut] = Field(default_factory=list)
     gaps: list[Gap] = Field(default_factory=list, max_length=3)
 
 
@@ -72,7 +82,8 @@ class AgentState(TypedDict, total=False):
     cost_usd: float
     model: str
     started_at: float
-    model_done: bool
+    answered: list[Unit]  # units whose verdict the code accepted (never revoked)
+    reflections: int  # how many times reflect got a usable answer from the model
     stop_reason: str | None
     llm_failures: int
     result: Any  # Report or Answer, set by the guard node

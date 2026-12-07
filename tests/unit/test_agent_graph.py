@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 from filinglens.agent.graph import AgentDeps, run_agent
@@ -79,8 +80,20 @@ def act(query: str, area: str = "supply", tool: str = "search_filings") -> str:
     return json.dumps({"calls": [{"tool": tool, "args": args, "area": area}]})
 
 
-def reflect(done: bool = False) -> str:
-    return json.dumps({"done": done, "gaps": []})
+def reflect(*ids: str, area: str = "supply") -> str:
+    """The model's verdict for the unit (area, apple): yes with the given chunk ids, or no."""
+    verdict = {
+        "area": area,
+        "company": "apple",
+        "fiscal_year": None,
+        "answered": bool(ids),
+        "chunk_ids": list(ids),
+    }
+    return json.dumps({"verdicts": [verdict], "gaps": []})
+
+
+def yes() -> str:
+    return reflect("apple-1A-1")
 
 
 def qa(
@@ -108,7 +121,7 @@ def ask(retriever: ScriptRetriever, script: list[str], **kw: Any) -> Any:
 
 
 def test_the_graph_runs_plan_act_tools_reflect_synthesize_guard_and_stops_covered() -> None:
-    result, llm = ask(ScriptRetriever([APART]), [plan("q1"), act("single source"), reflect(), qa()])
+    result, llm = ask(ScriptRetriever([APART]), [plan("q1"), act("single source"), yes(), qa()])
     assert result.stop_reason == "covered" and result.steps == 1
     assert [e.tool for e in result.log] == ["search_filings"] and result.log[0].counted
     assert isinstance(result.result, Answer) and not result.result.insufficient_evidence
@@ -163,11 +176,24 @@ def test_the_timeout_stops_the_agent() -> None:
     assert result.stop_reason == "timeout"
 
 
-def test_the_model_can_stop_early_but_only_when_no_limit_is_involved() -> None:
-    result, _ = ask(
-        ScriptRetriever([NEIGHBOURS]), [plan("q1"), act("one"), reflect(done=True), qa()]
-    )
-    assert result.stop_reason == "model_done" and result.steps == 1
+def test_the_model_cannot_end_the_run_by_claiming_an_answer_it_cannot_point_to() -> None:
+    made_up = reflect("not-a-chunk")  # "answered", but the id is not in the evidence
+    script = [plan("q1"), act("one"), made_up, act("two"), made_up, qa()]
+    limits = Limits(max_steps=2, no_progress_steps=5)
+    result, _ = ask(ScriptRetriever([APART, [chunk(20), chunk(30)]]), script, limits=limits)
+    assert result.stop_reason == "steps" and result.steps == 2  # covered never happened
+
+
+def test_enough_independent_evidence_does_not_stop_the_run_without_an_answered_verdict() -> None:
+    script = [plan("q1"), act("one"), reflect(), act("two"), yes(), qa()]
+    result, _ = ask(ScriptRetriever([APART, [chunk(20), chunk(30)]]), script)
+    assert result.stop_reason == "covered" and result.steps == 2  # step 1 covered by count only
+
+
+def test_the_stop_waits_for_the_first_reflect_even_when_a_limit_is_not_near() -> None:
+    result, llm = ask(ScriptRetriever([APART]), [plan("q1"), act("one"), yes(), qa()])
+    assert result.stop_reason == "covered"
+    assert len(llm.calls) == 4  # the reflect call happened before the stop
 
 
 # --- evidence handling ---------------------------------------------------------------------------
@@ -200,7 +226,7 @@ def test_a_made_up_tool_or_area_is_logged_as_an_error_and_the_run_goes_on() -> N
     )
     result, _ = ask(
         ScriptRetriever([APART]),
-        [plan("plan query"), bad, reflect(), act("single source"), reflect(), qa()],
+        [plan("plan query"), bad, reflect(), act("single source"), yes(), qa()],
     )
     assert [e.ok for e in result.log[:2]] == [False, False]
     assert "unknown tool" in str(result.log[0].error) and "unknown area" in str(result.log[1].error)
@@ -228,7 +254,7 @@ def test_the_same_call_twice_is_not_run_twice() -> None:
 
 
 def test_when_act_fails_the_suggested_search_is_used_instead() -> None:
-    script = [plan("first query"), "not json", "still not json", reflect(), qa()]
+    script = [plan("first query"), "not json", "still not json", yes(), qa()]
     retriever = ScriptRetriever([APART])
     result, _ = ask(retriever, script)
     assert retriever.calls[0]["query"] == "first query"
@@ -242,6 +268,7 @@ def test_when_reflect_fails_the_run_goes_on_with_the_deterministic_gaps() -> Non
         "bad",
         "bad",
         act("second query"),
+        yes(),
         qa(),
     ]  # step 2: covered
     result, _ = ask(ScriptRetriever([NEIGHBOURS, [chunk(6), chunk(9)]]), script)
@@ -249,19 +276,27 @@ def test_when_reflect_fails_the_run_goes_on_with_the_deterministic_gaps() -> Non
 
 
 def test_when_the_plan_fails_one_area_with_the_question_is_used() -> None:
-    script = ["bad", "bad", "bad", "bad", act("one", area="question"), reflect(), qa()]
+    script = [
+        "bad",
+        "bad",
+        "bad",
+        "bad",
+        act("one", area="question"),
+        reflect("apple-1A-1", area="question"),
+        qa(),
+    ]
     result, _ = ask(ScriptRetriever([APART]), script)  # both plan attempts fail
     assert result.llm_failures == 2 and list(result.coverage) == ["question/apple/any"]
 
 
 def test_a_failed_plan_is_asked_for_once_more() -> None:
-    script = ["bad", "bad", plan("q1"), act("one"), reflect(), qa()]
+    script = ["bad", "bad", plan("q1"), act("one"), yes(), qa()]
     result, _ = ask(ScriptRetriever([APART]), script)
     assert result.llm_failures == 1 and list(result.coverage) == ["supply/apple/any"]
 
 
 def test_after_a_step_that_found_nothing_the_plans_own_search_goes_first() -> None:
-    script = [plan("first", "second"), act("model one"), reflect(), act("model two"), qa()]
+    script = [plan("first", "second"), act("model one"), reflect(), act("model two"), yes(), qa()]
     retriever = ScriptRetriever([[], APART])
     result, _ = ask(retriever, script)
     assert retriever.calls[0]["query"] == "model one"
@@ -280,7 +315,7 @@ def test_an_answer_without_a_findable_quote_becomes_insufficient_evidence() -> N
             "insufficient_evidence": False,
         }
     )
-    result, _ = ask(ScriptRetriever([APART]), [plan("q1"), act("one"), reflect(), wrong])
+    result, _ = ask(ScriptRetriever([APART]), [plan("q1"), act("one"), yes(), wrong])
     assert isinstance(result.result, Answer) and result.result.insufficient_evidence
     assert result.dropped == 1
 
@@ -438,7 +473,7 @@ def test_an_area_written_as_a_unit_name_is_read_as_the_area_id() -> None:
             ]
         }
     )
-    result, _ = ask(ScriptRetriever([APART]), [plan("q1"), call, reflect(), qa()])
+    result, _ = ask(ScriptRetriever([APART]), [plan("q1"), call, yes(), qa()])
     assert result.log[0].area == "supply" and result.log[0].ok and result.stop_reason == "covered"
 
 
@@ -478,3 +513,22 @@ def test_what_a_search_found_is_told_to_the_model_in_the_next_prompt() -> None:
     )
     third = str(llm.calls[3]["messages"][-1]["content"])  # type: ignore[index]  # the second act
     assert "best similarity 0.40: not about the topic" in third
+
+
+def test_the_hard_subset_has_every_multi_hop_and_comparison_question_plus_a_spread_of_simple() -> (
+    None
+):
+    from filinglens.agent.runner import hard_plus_simple
+
+    records = [
+        SimpleNamespace(id=f"{c[:2]}{i}", category=c)
+        for c in ("factual", "numeric", "unanswerable", "adversarial", "multi_hop", "comparison")
+        for i in range(4)
+    ]
+    picked = hard_plus_simple(records, 8)  # type: ignore[arg-type]
+    categories = [r.category for r in picked]
+    assert categories.count("multi_hop") == 4 and categories.count("comparison") == 4
+    assert [categories.count(c) for c in ("factual", "numeric", "unanswerable", "adversarial")] == [
+        2
+    ] * 4
+    assert picked == sorted(picked, key=lambda r: r.id)
