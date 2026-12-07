@@ -410,3 +410,20 @@ def test_correctness_is_also_reported_without_refusals_and_over_answerable_quest
     assert summary["correctness"] == pytest.approx(2 / 3)  # everything, refusals included
     assert summary["correctness_answered"] == 1.0  # only the question that was answered
     assert summary["correctness_answerable"] == 0.5  # q1 and q2, the answerable ones
+
+
+def test_a_chosen_prompt_version_reaches_the_generator_and_the_result_file(tmp_path: Path) -> None:
+    from filinglens.evals.answers import answers_document
+
+    generator = FakeLLM([GOOD])
+    [result] = run_answers(
+        [record()], StubRetriever(), generator, None, mode="vector", prompt_version="qa_v3"
+    )
+    prompt = generator.calls[0]["messages"][-1]["content"]  # type: ignore[index]
+    assert "When the question rests on a false premise" in prompt
+    dataset = tmp_path / "d.jsonl"
+    dataset.write_text("{}\n", encoding="utf-8")
+    document = answers_document(
+        [result], dataset=dataset, split="dev", config={"prompt": "qa_v3"}, tag=""
+    )
+    assert document["config"]["qa_prompt"] == "qa_v3"

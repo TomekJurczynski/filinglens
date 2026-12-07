@@ -153,6 +153,7 @@ def answer_one(
     k: int,
     min_relevance: float,
     facts_of: Callable[[str], str] | None = None,
+    prompt_version: str | None = None,
 ) -> AnswerResult:
     scoped = ScopedRetriever(retriever, scopes_for(record))
     recorder = RecordingLLM(generator)
@@ -175,6 +176,7 @@ def answer_one(
         min_relevance=min_relevance,
         request_id=record.id,
         facts=facts,
+        prompt_version=prompt_version,
     )
     result.answer, result.refused = answer.answer, answer.insufficient_evidence
     result.outcome = refusal_outcome(answerable=record.answerable, refused=result.refused)
@@ -241,6 +243,7 @@ def run_answers(
     on_result: Callable[[AnswerResult], None] | None = None,
     facts_of: Callable[[str], str] | None = None,
     skip: Collection[str] = (),
+    prompt_version: str | None = None,
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
     cap (BudgetExceededError) stops the run and returns what was finished. Records whose id is in
@@ -259,6 +262,7 @@ def run_answers(
                 k=k,
                 min_relevance=min_relevance,
                 facts_of=facts_of,
+                prompt_version=prompt_version,
             )
         except BudgetExceededError:
             log.warning("cost_cap_reached", finished=len(results), total=len(records))
@@ -459,7 +463,7 @@ def answers_document(
         "dataset": {"file": dataset.name, "sha256": dataset_sha256(dataset), "split": split},
         "config": {
             **config,
-            "qa_prompt": PROMPT_VERSION,
+            "qa_prompt": config.get("prompt", PROMPT_VERSION),
             "faithfulness_prompt": FAITHFULNESS_PROMPT,
             "correctness_prompt": CORRECTNESS_PROMPT,
         },
