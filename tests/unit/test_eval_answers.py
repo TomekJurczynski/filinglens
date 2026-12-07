@@ -1,0 +1,209 @@
+import json
+from datetime import date
+
+import pytest
+
+from filinglens.core.interfaces import Retrieval
+from filinglens.core.llm import BudgetExceededError
+from filinglens.core.schemas import Chunk, ScoredChunk
+from filinglens.evals.answers import (
+    ScopedRetriever,
+    run_answers,
+    scopes_for,
+    summarize,
+)
+from filinglens.evals.dataset import GoldEvidence, QARecord
+from tests.fakes import FakeLLM
+
+TEXT_W = "Tariffs on imported goods cost Walmart $1,200 million in fiscal 2026."
+TEXT_W2 = "Walmart also reported net sales of $713,163 million."
+
+
+def chunk(chunk_id: str, text: str, company: str = "walmart") -> Chunk:
+    return Chunk(
+        chunk_id=chunk_id,
+        text=text,
+        company=company,
+        doc_id=f"{company}_10-K_2026",
+        doc_type="10-K",
+        year=2026,
+        period_end=date(2026, 1, 31),
+        location="Item 7:1",
+        section="Item 7",
+        paragraph=1,
+        source_label=f"{company}_10-K_2026, Item 7, para 1",
+    )
+
+
+CHUNKS = {
+    "w1": chunk("w1", TEXT_W),
+    "w2": chunk("w2", TEXT_W2),
+    "c1": chunk("c1", "Costco paid tariffs.", "costco"),
+}
+
+
+class StubRetriever:
+    def __init__(self, best: float = 0.9) -> None:
+        self.best = best
+        self.calls: list[tuple[str, int | None, int]] = []
+
+    def retrieve(self, query: str, **kw: object) -> Retrieval:
+        company = str(kw["company"])
+        self.calls.append((company, kw.get("year"), kw["k"]))  # type: ignore[arg-type]
+        hits = [c for c in CHUNKS.values() if c.company == company]
+        return Retrieval([ScoredChunk(chunk=c, score=1.0) for c in hits], self.best)
+
+
+def record(**over: object) -> QARecord:
+    base: dict[str, object] = {
+        "id": "q101",
+        "companies": ["walmart"],
+        "category": "numeric",
+        "question": "What did tariffs cost Walmart?",
+        "reference_answer": "$1,200 million.",
+        "gold_evidence": [
+            GoldEvidence(
+                doc_id="walmart_10-K_2026", section="Item 7", quote="Tariffs on imported goods"
+            )
+        ],
+        "periods": [{"company": "walmart", "fiscal_year": 2026, "period_end": "2026-01-31"}],
+        "answerable": True,
+        "difficulty": "easy",
+    }
+    return QARecord.model_validate({**base, **over})
+
+
+def gen(answer: str, cites: list[tuple[str, str]], insufficient: bool = False) -> str:
+    return json.dumps(
+        {
+            "answer": answer,
+            "citations": [{"chunk_id": i, "quote": q} for i, q in cites],
+            "insufficient_evidence": insufficient,
+        }
+    )
+
+
+GOOD = gen("Tariffs cost $1,200 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+JUDGE_OK = [
+    json.dumps({"rationale": "same", "score": 1}),
+    json.dumps({"claims": [{"claim": "c", "supported": True}]}),
+]
+
+
+def test_scopes_come_from_periods_then_companies() -> None:
+    two = record(
+        companies=["walmart", "costco"],
+        periods=[
+            {"company": "walmart", "fiscal_year": 2026},
+            {"company": "costco", "fiscal_year": 2026},
+        ],
+    )
+    assert scopes_for(two) == [("walmart", 2026), ("costco", 2026)]
+    assert scopes_for(record(periods=[])) == [("walmart", None)]
+
+
+def test_every_scope_is_searched_on_its_own() -> None:
+    stub = StubRetriever()
+    scoped = ScopedRetriever(stub, [("walmart", 2026), ("costco", 2025)])
+    found = scoped.retrieve("q", company="ignored", k=6, mode="hybrid_rerank")
+    assert stub.calls == [("walmart", 2026, 6), ("costco", 2025, 6)]
+    assert {h.chunk.chunk_id for h in found.chunks} == {"w1", "w2", "c1"}
+    assert scoped.last is found
+
+
+def test_a_good_answer_is_scored_end_to_end() -> None:
+    [result] = run_answers(
+        [record()], StubRetriever(), FakeLLM([GOOD]), FakeLLM(JUDGE_OK), mode="vector"
+    )
+    assert (result.outcome, result.refused, result.dropped_citations) == (
+        "correct_answer",
+        False,
+        0,
+    )
+    assert (result.correctness, result.faithfulness) == (1, 1.0)
+    assert result.cited and result.model_citations == 1
+    assert result.generator_cost == pytest.approx(0.001) and result.judge_cost == pytest.approx(
+        0.002
+    )
+
+
+def test_a_dropped_citation_is_counted_with_its_reason() -> None:
+    bad = gen(
+        "Tariffs cost $1,200 million.",
+        [("w1", "Tariffs on imported goods cost Walmart"), ("w1", "a sentence that is nowhere")],
+    )
+    [result] = run_answers([record()], StubRetriever(), FakeLLM([bad]), None, mode="vector")
+    assert (result.model_citations, result.dropped_citations) == (2, 1)
+    assert result.drop_reasons == ["quote_not_found"]
+    assert result.correctness is None  # no judge was given
+
+
+def test_number_in_an_uncited_chunk_of_the_same_evidence_is_reported() -> None:
+    answer = gen(
+        "Tariffs cost $1,200 million of $713,163 million sales.",
+        [("w1", "Tariffs on imported goods cost Walmart")],
+    )
+    [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
+    assert result.refused is True  # the guard turned the answer into insufficient_evidence
+    assert result.unsupported_numbers == ["713163"]
+    assert result.numbers_in_query_evidence == ["713163"]  # it is in w2, which was retrieved
+    summary = summarize([result])
+    assert (summary["answers_failed_on_numbers"], summary["answers_rescued_by_query_evidence"]) == (
+        1,
+        1,
+    )
+
+
+def test_a_made_up_number_is_not_rescued() -> None:
+    answer = gen("Tariffs cost $9,999 million.", [("w1", "Tariffs on imported goods cost Walmart")])
+    [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
+    assert result.unsupported_numbers == ["9999"] and result.numbers_in_query_evidence == []
+
+
+def test_refusing_an_unanswerable_question_is_correct_and_needs_no_faithfulness() -> None:
+    refusal = gen("Not in the excerpts.", [], insufficient=True)
+    unanswerable = record(answerable=False, gold_evidence=[], category="unanswerable")
+    judge = FakeLLM([json.dumps({"rationale": "says unavailable", "score": 1})])
+    [result] = run_answers(
+        [unanswerable], StubRetriever(), FakeLLM([refusal]), judge, mode="vector"
+    )
+    assert result.outcome == "correct_refusal" and result.faithfulness is None
+    assert len(judge.calls) == 1  # only correctness
+
+
+def test_low_relevance_refuses_without_calling_the_generator() -> None:
+    generator = FakeLLM([])
+    [result] = run_answers([record()], StubRetriever(best=0.4), generator, None, mode="vector")
+    assert result.refused and result.outcome == "wrong_refusal" and generator.calls == []
+
+
+def test_the_cost_cap_stops_the_run_and_keeps_finished_results() -> None:
+    generator = FakeLLM([GOOD, GOOD, GOOD])
+    generator.max_cost_usd = 0.0015  # two calls fit, the third is refused
+    records = [record(id=f"q10{i}") for i in range(3)]
+    results = run_answers(records, StubRetriever(), generator, None, mode="vector")
+    assert [r.question_id for r in results] == ["q100", "q101"]
+    with pytest.raises(BudgetExceededError):
+        generator.complete([])
+
+
+def test_a_provider_failure_marks_one_record_and_the_run_goes_on() -> None:
+    generator = FakeLLM(["not json", "still not json", GOOD])
+    records = [record(id="q100"), record(id="q101")]
+    results = run_answers(records, StubRetriever(), generator, None, mode="vector")
+    assert results[0].error and not results[1].error
+
+
+def test_summary_pools_citations_and_splits_refusal_errors() -> None:
+    ok = run_answers([record()], StubRetriever(), FakeLLM([GOOD]), None, mode="vector")
+    missed = run_answers(
+        [record(id="q102", answerable=False, gold_evidence=[], category="unanswerable")],
+        StubRetriever(),
+        FakeLLM([GOOD]),
+        None,
+        mode="vector",
+    )
+    summary = summarize(ok + missed)
+    assert summary["refusal_accuracy"] == 0.5
+    assert summary["missed_refusal_rate"] == 1.0 and summary["false_refusal_rate"] == 0.0
+    assert summary["citation_validity"] == 1.0

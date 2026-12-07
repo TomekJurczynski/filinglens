@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -17,6 +17,9 @@ from filinglens.ingestion.manifest import (
 )
 from filinglens.ingestion.pipeline import ingest_folder
 from filinglens.retrieval.vector_store import ChromaVectorStore
+
+if TYPE_CHECKING:
+    from filinglens.evals.answers import AnswerResult
 
 app = typer.Typer(help="FilingLens command line tools.", no_args_is_help=True)
 
@@ -225,6 +228,190 @@ def eval_retrieval(
         (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
         (out / f"{name}.md").write_text(markdown_table(document), encoding="utf-8")
         typer.echo(markdown_table(document))
+
+
+@app.command("eval-answers")
+def eval_answers(
+    dataset: Annotated[Path, typer.Option(help="Dataset JSONL file")] = Path(
+        "evals/datasets/qa_v1.jsonl"
+    ),
+    split: Annotated[str, typer.Option(help="dev (default), test or all")] = "dev",
+    ids: Annotated[str, typer.Option(help="Comma-separated question ids (default: all)")] = "",
+    limit: Annotated[int, typer.Option(help="Only the first N questions (0 = all)")] = 0,
+    judge: Annotated[bool, typer.Option(help="Judge the answers (needs JUDGE_MODEL)")] = True,
+    max_cost: Annotated[float, typer.Option(help="Hard cost cap in USD for the whole run")] = 1.0,
+    tag: Annotated[str, typer.Option(help="Label of the run")] = "",
+    out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
+    final: Annotated[bool, typer.Option(help="Allow the test split (final report only)")] = False,
+) -> None:
+    """Answer the questions with the real pipeline and judge the answers. COSTS MONEY."""
+    import json
+
+    from filinglens.api.deps import Deps
+    from filinglens.core.llm import LiteLLMClient
+    from filinglens.evals.answers import (
+        answers_document,
+        answers_markdown,
+        run_answers,
+    )
+    from filinglens.evals.dataset import load_dataset
+    from filinglens.evals.runner import git_state
+
+    if split in ("test", "all") and not final:
+        typer.echo("The test split is not used for tuning. Pass --final.", err=True)
+        raise typer.Exit(code=2)
+    settings = _settings()
+    if not settings.llm_model or (judge and not settings.judge_model):
+        typer.echo("LLM_MODEL (and JUDGE_MODEL for judging) must be set in .env.", err=True)
+        raise typer.Exit(code=2)
+    if judge and settings.judge_model.split("/")[0] == settings.llm_model.split("/")[0]:
+        typer.echo("The judge must be a different model family than the generator.", err=True)
+        raise typer.Exit(code=2)
+    deps = Deps(settings)
+    manifest = deps.manifest()
+    if manifest is None:
+        typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
+        raise typer.Exit(code=2)
+    wanted = {i.strip() for i in ids.split(",") if i.strip()}
+    records = [
+        r
+        for r in load_dataset(dataset)
+        if (split == "all" or r.split == split) and (not wanted or r.id in wanted)
+    ]
+    records = records[:limit] if limit else records
+    # no fallback model: a run is never mixed across generators
+    generator = LiteLLMClient.from_settings(settings, max_cost_usd=max_cost)
+    generator.fallback_model = ""
+    judge_llm = (
+        LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost) if judge else None
+    )
+    typer.echo(f"{len(records)} questions, generator {generator.model}, cap ${max_cost:.2f}")
+
+    def show(result: "AnswerResult") -> None:
+        spent = generator.total_cost_usd + (judge_llm.total_cost_usd if judge_llm else 0.0)
+        typer.echo(f"{result.question_id} {result.outcome or result.error[:40]} ${spent:.3f}")
+        if spent >= max_cost:  # both clients share one budget
+            generator.max_cost_usd = 0.0
+
+    results = run_answers(
+        records,
+        deps.retriever(manifest),
+        generator,
+        judge_llm,
+        mode=settings.retrieval_mode,
+        k=settings.top_k_final,
+        min_relevance=settings.min_relevance_score,
+        on_result=show,
+    )
+    document = answers_document(
+        results,
+        dataset=dataset,
+        split=split,
+        config={
+            "generator": generator.model,
+            "judge": judge_llm.model if judge_llm else "",
+            "mode": settings.retrieval_mode,
+            "k": settings.top_k_final,
+            "min_relevance": settings.min_relevance_score,
+            "chunk_size": settings.chunk_size,
+            "max_cost_usd": max_cost,
+            "finished": len(results),
+            "requested": len(records),
+        },
+        tag=tag,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    name = f"{stamp}_{git_state()['commit']}_answers{'_' + tag if tag else ''}"
+    (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
+    (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")
+    typer.echo(answers_markdown(document))
+
+
+CALIBRATION_DIR = Path("evals/calibration")
+
+
+@app.command("judge-sample")
+def judge_sample(
+    answers: Annotated[Path, typer.Option(help="answers.json written by eval-answers")],
+    n: Annotated[int, typer.Option(help="How many answers to rate by hand")] = 30,
+) -> None:
+    """Pick the answers the owner rates by hand to calibrate the judges (dev split only)."""
+    import json
+
+    from filinglens.evals.calibration import pick_sample, write_jsonl
+
+    document = json.loads(answers.read_text(encoding="utf-8"))
+    if document["dataset"]["split"] != "dev":
+        typer.echo("Calibrate on the dev split only.", err=True)
+        raise typer.Exit(code=2)
+    sample = pick_sample(document["questions"], n=n)
+    write_jsonl(CALIBRATION_DIR / "sample.jsonl", sample)
+    typer.echo(f"{len(sample)} answers saved. Next: filinglens judge-rate")
+
+
+@app.command("judge-rate")
+def judge_rate() -> None:
+    """Rate the sampled answers: one key for correctness, one for faithfulness. Resumable."""
+    import click
+
+    from filinglens.evals.calibration import read_jsonl, to_scale, write_jsonl
+
+    sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+    path = CALIBRATION_DIR / "ratings.jsonl"
+    ratings = read_jsonl(path)
+    done = {r["question_id"] for r in ratings}
+    todo = [q for q in sample if q["question_id"] not in done]
+    typer.echo(
+        f"{len(done)} rated, {len(todo)} to go. Keys: correctness 1 / 5 (half) / 0, q = quit."
+    )
+    for number, q in enumerate(todo, start=len(done) + 1):
+        typer.echo("\n" + "=" * 70)
+        typer.echo(f"[{number}/{len(sample)}] {q['question_id']} ({q['category']})")
+        typer.echo(f"QUESTION:  {q['question']}")
+        typer.echo(f"REFERENCE: {q['reference']}")
+        typer.echo(f"ANSWER:    {q['answer']}")
+        for cited in q["cited"]:
+            typer.echo(f"  QUOTE {cited}")
+        typer.echo("Is the answer correct compared with the reference? [1 yes / 5 half / 0 no / q]")
+        key = click.getchar().lower()
+        while key != "q" and to_scale(key) is None:
+            key = click.getchar().lower()
+        if key == "q":
+            break
+        faithful: bool | None = None
+        if not q["refused"]:
+            typer.echo("Is EVERY claim of the answer backed by the quotes shown? [y / n / q]")
+            answer_key = click.getchar().lower()
+            while answer_key not in ("y", "n", "q"):
+                answer_key = click.getchar().lower()
+            if answer_key == "q":
+                break
+            faithful = answer_key == "y"
+        ratings.append(
+            {"question_id": q["question_id"], "correctness": to_scale(key), "faithful": faithful}
+        )
+        write_jsonl(path, ratings)  # after every rating: quitting never loses work
+    typer.echo(f"\nSaved {len(ratings)} ratings to {path}")
+
+
+@app.command("judge-agreement")
+def judge_agreement() -> None:
+    """Compare the manual ratings with the judges (target: at least 85% agreement)."""
+    from filinglens.evals.calibration import agreement, read_jsonl
+
+    result = agreement(
+        read_jsonl(CALIBRATION_DIR / "ratings.jsonl"), read_jsonl(CALIBRATION_DIR / "sample.jsonl")
+    )
+    faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
+    typer.echo(f"rated: {result.n}")
+    typer.echo(f"correctness exact:       {result.correctness_exact:.0%}")
+    typer.echo(f"correctness within 0.5:  {result.correctness_within_half:.0%}")
+    typer.echo(f"faithfulness (n={result.faithfulness_n}): {faithful}")
+    typer.echo(f"overall (mean of exact correctness and faithfulness): {result.overall:.0%}")
+    for line in result.disagreements:
+        typer.echo(f"  differs: {line}")
+    typer.echo("PASS (>= 85%)" if result.overall >= 0.85 else "BELOW 85%: improve the judge prompt")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,361 @@
+"""Answer-quality runner: answer every question with the real pipeline, then judge the answers.
+
+For each record the question is answered by `answer_question` (the same code as the API) and
+scored with: faithfulness and correctness (LLM judge), refusal accuracy and citation validity
+(no LLM). The citation guard is re-run on the recorded model output to measure `dropped_citations`
+and to find numbers that only fail the guard because they sit in a chunk the model did not cite
+but that was in the same query's evidence (a data point for the number rule, not a change of it).
+
+Scope: the record's `periods` say which (company, fiscal year) documents the question is about,
+and each of them is searched on its own, like in the retrieval evaluation. A user of the API
+would pick the company the same way. The score of the real baseline for questions about several
+companies is therefore the score with this scoping.
+"""
+
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from statistics import fmean
+from typing import Any
+
+import structlog
+
+from filinglens.core.api_schemas import Mode
+from filinglens.core.guards import unsupported_numbers, verify_text
+from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
+from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
+from filinglens.core.qa import PROMPT_VERSION, QAOutput, answer_question, format_documents
+from filinglens.evals.dataset import QARecord
+from filinglens.evals.judges import (
+    CORRECTNESS_PROMPT,
+    FAITHFULNESS_PROMPT,
+    citation_validity,
+    judge_correctness,
+    judge_faithfulness,
+    refusal_outcome,
+)
+from filinglens.evals.metrics import standard_error
+from filinglens.evals.runner import dataset_sha256, git_state
+
+log = structlog.get_logger()
+
+Scope = tuple[str, int | None]  # (company, fiscal year or None for any year)
+
+
+def scopes_for(record: QARecord) -> list[Scope]:
+    """The documents a question is about, from its `periods` (or its companies, any year)."""
+    if record.periods:
+        return list(dict.fromkeys((p.company, p.fiscal_year) for p in record.periods))
+    return [(company, None) for company in record.companies]
+
+
+class ScopedRetriever:
+    """Retrieves `k` chunks from each scope and remembers the last retrieval for the judge."""
+
+    def __init__(self, inner: Retriever, scopes: Sequence[Scope]) -> None:
+        self._inner = inner
+        self._scopes = list(scopes)
+        self.last: Retrieval | None = None
+
+    def retrieve(
+        self,
+        query: str,
+        *,
+        company: str,
+        k: int = 6,
+        mode: Mode = "hybrid_rerank",
+        section: str | None = None,
+        year: int | None = None,
+    ) -> Retrieval:
+        parts = [
+            self._inner.retrieve(query, company=c, k=k, mode=mode, section=section, year=y)
+            for c, y in self._scopes
+        ]
+        self.last = Retrieval(
+            [hit for part in parts for hit in part.chunks],
+            max((p.best_vector_score for p in parts), default=0.0),
+        )
+        return self.last
+
+
+class RecordingLLM:
+    """Delegates to an LLMClient and remembers the last structured output the model gave."""
+
+    def __init__(self, inner: LLMClient) -> None:
+        self._inner = inner
+        self.last_output: QAOutput | None = None
+
+    def complete(self, messages: Sequence[Message], *, model: str | None = None) -> LLMResponse:
+        return self._inner.complete(messages, model=model)
+
+    def complete_structured(
+        self, messages: Sequence[Message], schema: type[T], *, model: str | None = None
+    ) -> tuple[T, LLMResponse]:
+        output, response = self._inner.complete_structured(messages, schema, model=model)
+        self.last_output = output if isinstance(output, QAOutput) else self.last_output
+        return output, response
+
+
+@dataclass
+class AnswerResult:
+    question_id: str
+    category: str
+    author: str
+    answerable: bool
+    question: str = ""
+    reference: str = ""
+    answer: str = ""
+    refused: bool = False
+    outcome: str = ""
+    cited: list[str] = field(default_factory=list)  # "source_label | quote" of kept citations
+    model_citations: int = 0
+    dropped_citations: int = 0
+    drop_reasons: list[str] = field(default_factory=list)
+    unsupported_numbers: list[str] = field(default_factory=list)
+    numbers_in_query_evidence: list[str] = field(default_factory=list)  # would pass if relaxed
+    faithfulness: float | None = None
+    faithfulness_detail: str = ""
+    correctness: float | None = None
+    correctness_detail: str = ""
+    generator_cost: float = 0.0
+    judge_cost: float = 0.0
+    error: str = ""
+
+
+def answer_one(
+    record: QARecord,
+    retriever: Retriever,
+    generator: LLMClient,
+    judge: LLMClient | None,
+    *,
+    mode: Mode,
+    k: int,
+    min_relevance: float,
+) -> AnswerResult:
+    scoped = ScopedRetriever(retriever, scopes_for(record))
+    recorder = RecordingLLM(generator)
+    result = AnswerResult(
+        record.id,
+        record.category,
+        record.author,
+        record.answerable,
+        record.question,
+        record.reference_answer,
+    )
+    answer, meta = answer_question(
+        record.question,
+        company=", ".join(record.companies),
+        retriever=scoped,
+        llm=recorder,
+        mode=mode,
+        k=k,
+        min_relevance=min_relevance,
+        request_id=record.id,
+    )
+    result.answer, result.refused = answer.answer, answer.insufficient_evidence
+    result.outcome = refusal_outcome(answerable=record.answerable, refused=result.refused)
+    result.cited = [f"{c.source_label} | {c.quote}" for c in answer.citations]
+    result.generator_cost, result.dropped_citations = meta.cost_usd, meta.dropped_citations
+    hits = scoped.last.chunks if scoped.last else []
+    output = recorder.last_output
+    if output is not None:  # the LLM was called: look at what the guard did with its output
+        evidence = {h.chunk.chunk_id: h.chunk for h in hits}
+        strict = verify_text(output.answer, output.citations, evidence)
+        result.model_citations = len(output.citations)
+        result.drop_reasons = [d.reason.value for d in strict.dropped]
+        result.unsupported_numbers = list(strict.unsupported_numbers)
+        if strict.unsupported_numbers:
+            everything = unsupported_numbers(output.answer, [h.chunk for h in hits])
+            result.numbers_in_query_evidence = [
+                n for n in strict.unsupported_numbers if n not in everything
+            ]
+    if judge is not None:
+        correct = judge_correctness(
+            judge, question=record.question, reference=record.reference_answer, answer=result.answer
+        )
+        result.correctness, result.correctness_detail = correct.score, correct.detail
+        result.judge_cost += correct.cost_usd
+        if not result.refused and hits:
+            faithful = judge_faithfulness(
+                judge,
+                question=record.question,
+                answer=result.answer,
+                documents=format_documents(hits),
+            )
+            result.faithfulness, result.faithfulness_detail = faithful.score, faithful.detail
+            result.judge_cost += faithful.cost_usd
+    return result
+
+
+def _in_judge(error: BaseException) -> bool:
+    """True when the traceback of `error` passes through the judge functions."""
+    frame = error.__traceback__
+    while frame is not None:
+        if frame.tb_frame.f_code.co_name in ("judge_correctness", "judge_faithfulness"):
+            return True
+        frame = frame.tb_next
+    return False
+
+
+def run_answers(
+    records: Sequence[QARecord],
+    retriever: Retriever,
+    generator: LLMClient,
+    judge: LLMClient | None,
+    *,
+    mode: Mode,
+    k: int = 6,
+    min_relevance: float = 0.63,
+    on_result: Callable[[AnswerResult], None] | None = None,
+) -> list[AnswerResult]:
+    """Answer and judge every record. A provider failure marks that record and goes on; the cost
+    cap (BudgetExceededError) stops the run and returns what was finished."""
+    results: list[AnswerResult] = []
+    for record in records:
+        try:
+            result = answer_one(
+                record, retriever, generator, judge, mode=mode, k=k, min_relevance=min_relevance
+            )
+        except BudgetExceededError:
+            log.warning("cost_cap_reached", finished=len(results), total=len(records))
+            break
+        except (LLMUnavailableError, LLMInvalidOutputError) as error:
+            stage = "judge" if _in_judge(error) else "generator"
+            result = AnswerResult(
+                record.id,
+                record.category,
+                record.author,
+                record.answerable,
+                error=f"{stage}: {error}",
+            )
+        results.append(result)
+        if on_result:
+            on_result(result)
+    return results
+
+
+# --- aggregation -----------------------------------------------------------------------------
+
+
+def _mean(values: Sequence[float | None]) -> float | None:
+    real = [v for v in values if v is not None]
+    return fmean(real) if real else None
+
+
+def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
+    """Metrics of one group of results (the keys are the names used in the result files)."""
+    done = [r for r in results if not r.error]
+    answerable = [r for r in done if r.answerable]
+    unanswerable = [r for r in done if not r.answerable]
+    kept = sum(r.model_citations - r.dropped_citations for r in done)
+    given = sum(r.model_citations for r in done)
+    return {
+        "n": len(results),
+        "errors": len(results) - len(done),
+        "faithfulness": _mean([r.faithfulness for r in done]),
+        "correctness": _mean([r.correctness for r in done]),
+        "refusal_accuracy": _mean([float(r.outcome.startswith("correct")) for r in done]),
+        "false_refusal_rate": _mean([float(r.refused) for r in answerable]),
+        "missed_refusal_rate": _mean([float(not r.refused) for r in unanswerable]),
+        "citation_validity": citation_validity(kept, given - kept),
+        "dropped_citations_per_answer": _mean([float(r.dropped_citations) for r in done]),
+        "answers_with_dropped_citation": _mean([float(r.dropped_citations > 0) for r in done]),
+        "answers_failed_on_numbers": sum(1 for r in done if r.unsupported_numbers),
+        "answers_rescued_by_query_evidence": sum(
+            1
+            for r in done
+            if r.unsupported_numbers
+            and set(r.unsupported_numbers) <= set(r.numbers_in_query_evidence)
+        ),
+        "cost_usd": sum(r.generator_cost + r.judge_cost for r in done),
+    }
+
+
+def aggregate_answers(results: Sequence[AnswerResult]) -> dict[str, Any]:
+    groups: dict[str, dict[str, list[AnswerResult]]] = {
+        "category": defaultdict(list),
+        "author": defaultdict(list),
+    }
+    for r in results:
+        groups["category"][r.category].append(r)
+        groups["author"][r.author].append(r)
+    return {
+        "overall": summarize(results),
+        "category": {name: summarize(rows) for name, rows in groups["category"].items()},
+        "author": {name: summarize(rows) for name, rows in groups["author"].items()},
+        "standard_error": {
+            "faithfulness": standard_error(
+                [r.faithfulness for r in results if r.faithfulness is not None]
+            ),
+            "correctness": standard_error(
+                [r.correctness for r in results if r.correctness is not None]
+            ),
+        },
+    }
+
+
+# --- versioned result files ------------------------------------------------------------------
+
+
+def answers_document(
+    results: Sequence[AnswerResult],
+    *,
+    dataset: Path,
+    split: str,
+    config: dict[str, Any],
+    tag: str,
+) -> dict[str, Any]:
+    return {
+        "kind": "answers",
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "git": git_state(),
+        "tag": tag,
+        "dataset": {"file": dataset.name, "sha256": dataset_sha256(dataset), "split": split},
+        "config": {
+            **config,
+            "qa_prompt": PROMPT_VERSION,
+            "faithfulness_prompt": FAITHFULNESS_PROMPT,
+            "correctness_prompt": CORRECTNESS_PROMPT,
+        },
+        "metrics": aggregate_answers(results),
+        "questions": [asdict(r) for r in results],
+    }
+
+
+_COLUMNS = (
+    "faithfulness",
+    "correctness",
+    "refusal_accuracy",
+    "false_refusal_rate",
+    "missed_refusal_rate",
+    "citation_validity",
+    "dropped_citations_per_answer",
+)
+
+
+def _cell(value: float | None) -> str:
+    return "-" if value is None else f"{value:.3f}"
+
+
+def answers_markdown(document: dict[str, Any]) -> str:
+    cfg, metrics = document["config"], document["metrics"]
+    title = (
+        f"{document['dataset']['file']} ({document['dataset']['split']}), {cfg['generator']} "
+        f"judged by {cfg['judge'] or 'nobody'}, mode {cfg['mode']}, "
+        f"commit {document['git']['commit']}"
+    )
+    header = (
+        "| group | n | "
+        + " | ".join(_COLUMNS)
+        + " | cost USD |\n|---|---|"
+        + "---|" * (len(_COLUMNS) + 1)
+    )
+    lines = [f"### {title}", "", header]
+    for part in ("overall", "category", "author"):
+        rows = {"all": metrics["overall"]} if part == "overall" else metrics[part]
+        for name, row in rows.items():
+            cells = " | ".join(_cell(row[c]) for c in _COLUMNS)
+            lines.append(f"| {name} | {row['n']} | {cells} | {row['cost_usd']:.3f} |")
+    return "\n".join(lines) + "\n"
