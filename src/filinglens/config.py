@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     llm_fallback_model: str = ""
     judge_model: str = ""
     llm_temperature: float = Field(0.0, ge=0.0, le=2.0)
+    llm_seed: int | None = None  # sent to the generator when set (reduces run-to-run variance?)
+    llm_reasoning_effort: Literal["", "low", "medium", "high"] = ""  # gpt-oss only; "" = default
     llm_max_output_tokens: int = Field(2048, gt=0)  # bounds the worst-case cost of one call
     llm_timeout_s: int = Field(60, gt=0)
     llm_max_retries: int = Field(3, ge=0)

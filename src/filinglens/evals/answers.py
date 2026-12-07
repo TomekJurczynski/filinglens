@@ -140,11 +140,11 @@ class AnswerResult:
     error: str = ""
 
 
-def _facts_for(record: QARecord, facts_of: Callable[[str], str] | None) -> str:
+def _facts_for(companies: Sequence[str], facts_of: Callable[[str], str] | None) -> str:
     """The <facts> text of the companies of a question, one headed block per company."""
     if facts_of is None:
         return ""
-    blocks = [(c, facts_of(c)) for c in record.companies]
+    blocks = [(c, facts_of(c)) for c in companies]
     return "\n".join(f"Company: {c}\n{text}" for c, text in blocks if text)
 
 
@@ -159,8 +159,14 @@ def answer_one(
     min_relevance: float,
     facts_of: Callable[[str], str] | None = None,
     prompt_version: str | None = None,
+    scope_fn: Callable[[str], list[Scope]] | None = None,
 ) -> AnswerResult:
-    scoped = ScopedRetriever(retriever, scopes_for(record))
+    """`scope_fn` derives the retrieval groups from the question text (core/scoping.py); without
+    it the periods written in the dataset record are used (an oracle: the product has no such
+    information)."""
+    scopes = scope_fn(record.question) if scope_fn else scopes_for(record)
+    scoped = ScopedRetriever(retriever, scopes)
+    companies = list(dict.fromkeys(c for c, _ in scopes)) if scope_fn else record.companies
     recorder = RecordingLLM(generator)
     result = AnswerResult(
         record.id,
@@ -170,10 +176,10 @@ def answer_one(
         record.question,
         record.reference_answer,
     )
-    facts = _facts_for(record, facts_of)
+    facts = _facts_for(companies, facts_of)
     answer, meta = answer_question(
         record.question,
-        company=", ".join(record.companies),
+        company=", ".join(companies),
         retriever=scoped,
         llm=recorder,
         mode=mode,
@@ -192,7 +198,7 @@ def answer_one(
     output = recorder.last_output
     if output is not None:  # the LLM was called: look at what the guard did with its output
         year = max((h.chunk.year for h in hits), default=0)
-        extra = [src] if (src := facts_source(", ".join(record.companies), facts, year)) else []
+        extra = [src] if (src := facts_source(", ".join(companies), facts, year)) else []
         evidence = {h.chunk.chunk_id: h.chunk for h in hits} | {c.chunk_id: c for c in extra}
         checked = verify_text(output.answer, output.citations, evidence, extra, record.question)
         result.model_citations = len(output.citations)
@@ -253,6 +259,7 @@ def run_answers(
     facts_of: Callable[[str], str] | None = None,
     skip: Collection[str] = (),
     prompt_version: str | None = None,
+    scope_fn: Callable[[str], list[Scope]] | None = None,
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
     cap (BudgetExceededError) stops the run and returns what was finished. Records whose id is in
@@ -272,6 +279,7 @@ def run_answers(
                 min_relevance=min_relevance,
                 facts_of=facts_of,
                 prompt_version=prompt_version,
+                scope_fn=scope_fn,
             )
         except BudgetExceededError:
             log.warning("cost_cap_reached", finished=len(results), total=len(records))

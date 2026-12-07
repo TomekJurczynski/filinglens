@@ -348,3 +348,105 @@ answered.
 8 of 10 questions, the refusal flag for 3, the stop reason for 4. Differences of one or two
 questions between two runs on 32 questions are noise; only the aggregates above mean anything,
 and even they move by 0.1 between two runs of the same system.
+
+## Pre-registered comparison: the ladder (decided 2026-12-07, before any ladder run)
+
+Rungs, all with the same generator (gpt-oss-120b), the same facts block, the same answer prompt
+`qa_v4` and the same guard, judged by the same judge (judge v3) on the same 80 dev questions:
+
+1. **baseline**: one retrieval group per company named in the question (any fiscal year;
+   `eval-answers --scoping company`), `qa_v4` with the facts block, facts citations, derived
+   values and the full guard on refusals. The groups come from the question text, not from the
+   dataset record (the stage 3 runs used the record's periods: an oracle, see below).
+2. **baseline + per-document retrieval** (`--scoping document`): code (no LLM) splits the question into company x
+   fiscal-year document groups (from the companies named in the question and the indexed fiscal
+   years; a question that names no year uses the latest year of each company; a question that
+   compares years uses each named year), retrieves k chunks per group, merges them, then the
+   normal answer prompt.
+3. **two-step agent**: one broad pass (a fixed number of searches planned from the question,
+   coarse sub-questions with the fiscal year as an attribute, not as a separate unit), then one
+   gap-filling pass for the sub-questions that the first pass left without a verified answer;
+   no loop up to 12 steps.
+
+**Acceptance rule for adopting the agent (rung 3), fixed now:** against rung 2, on the same 80
+questions with the same judge, ALL of:
+
+- paired per-question correctness: wins >= 1.5 x losses (a win is a higher judge correctness
+  score for the agent on the same question, a loss a lower one; ties are not counted);
+- faithfulness (the binary share "no unsupported factual claim") not lower by more than 3
+  percentage points;
+- cost per question (generator, USD) at most 3 x that of rung 2.
+
+If any condition fails, ADR 0008 records the negative result and the product is the best rung;
+the agent stays as a documented experiment. Rung 2 is compared with rung 1 with the same paired
+counts, reported but not gated. Differences of 1 or 2 questions are noise (see the run-to-run
+noise above: correctness changed for 8 of 10 questions between runs of the same system).
+
+## Judge spend ledger (Anthropic, USD, this stage)
+
+| step | USD |
+|---|---|
+| judge v3: 45 rated answers (30 + 15) | 0.59 |
+| judge v3: baseline, A, B re-scored | 3.01 |
+| agent runs with judging: 32 questions x 2 (0.77 + 0.73), 10 questions x 2 (0.23 + 0.28) | 2.01 |
+| generator variance test, 10 questions x 4 runs with judging | 0.66 |
+| new baseline qa_v4, 80 dev questions, oracle scopes | 1.19 |
+| **total so far (v3 era)** | **7.45** |
+
+The ladder runs (rungs 1 and 2, about 1.2 each) stopped at the first judge call: the Anthropic
+credit balance was exhausted again (no money was spent on them).
+
+(Earlier judge spend with v1 and v2 prompts is not in this table.) A step that would add more
+than 3 USD of judge spend in one go needs the owner's approval first.
+
+## Generator variance: seed and reasoning effort (2026-12-07)
+
+Question: does Groq honour a seed at temperature 0 for gpt-oss-120b, and does a setting reduce
+run-to-run variance? Two runs of the same 5 dev questions per setting (no judge), `qa_v4` with
+facts; `LLM_SEED` and `LLM_REASONING_EFFORT` are now optional settings (not set by default):
+
+| setting | identical answer text | same refusal flag | same citations | generator cost / question |
+|---|---|---|---|---|
+| default (temperature 0) | 0/5 | 5/5 | 2/5 | 0.00195 |
+| seed 1 | 1/5 | 5/5 | 3/5 | 0.00220 |
+| reasoning effort low | 2/5 | 5/5 | 4/5 | 0.00153 |
+| seed 1 + low | 2/5 | 4/5 | 2/5 | 0.00154 |
+
+Groq does **not** make the output deterministic with a seed (1 of 5 identical). On the 10 noise
+questions, two runs per setting, with the judge:
+
+| setting | mean correctness | faithful (binary) | generator cost / question | correctness changed between the 2 runs | refusal flag changed | identical text |
+|---|---|---|---|---|---|---|
+| default | 0.700 | 89% | 0.00231 | 0 / 10 | 0 / 10 | 1 / 10 |
+| low effort | 0.550 | 87% | 0.00155 | 2 / 10 | 1 / 10 | 3 / 10 |
+
+Low reasoning effort is a third cheaper but lower in correctness (0.55 against 0.70) and does not
+reduce variance in what matters; **nothing was adopted**. The text of the answers varies from run
+to run, but for the one-call baseline the judged correctness and the refusal flag are stable (0
+of 10 changed). The large run-to-run noise measured for the agent (8 of 10 changed) therefore comes
+from its multi-step loop, not from the generator alone. Sample sizes are 5 and 10: treat the
+differences as indicative.
+
+## New baseline: qa_v4 + facts + derived values + full guard on refusals (2026-12-07)
+
+80 dev questions, gpt-oss-120b, judge v3, **oracle scopes** (retrieval scoped with the periods
+written in the dataset record, as in runs A and B); generator 0.14 USD, judge 1.19 USD.
+
+| run | faithfulness (fraction / binary) | correctness all / answered / answerable | refusal acc. | false refusal | missed | wrong_answer on unanswerable | correctness on unanswerable | interpretations beyond evidence | errors |
+|---|---|---|---|---|---|---|---|---|---|
+| B (qa_v3), judge v3 | 0.940 / 82% (n=72) | 0.703 / 0.791 / 0.652 | 0.810 | 0.197 | 0.154 | 2 | 0.962 | 11 | 1 |
+| **qa_v4 + C + D** | 0.958 / 84% (n=64) | 0.762 / 0.803 / 0.724 | 0.900 | 0.104 | 0.077 | 1 (q059) | 0.962 | 7 | 0 |
+
+Paired against B (same questions, same judge): 9 wins, 3 losses, 67 ties. False refusals halved
+(0.197 to 0.104), refusal accuracy 0.81 to 0.90; faithfulness not lower. Refusals of answerable
+questions by cause: no_citations 3, number 3, quote_not_found 1 (the "model" cause no longer
+exists: a refusal in the model's own words either keeps a valid citation or becomes the standard
+text, so it is counted under the guard rule). `number_scope_mismatch`: 1 (q047, "939" warehouses
+found only in Costco chunks that the answer did not cite, the answer is correct, judge 1.0).
+
+**What the oracle scopes mean for every number above.** Runs A, B and this one retrieve k chunks
+per (company, fiscal year) of the record's `periods`: the system is told which documents to read.
+The product does not know that. A fair ladder derives the scopes from the question text
+(`core/scoping.py`, `eval-answers --scoping company|document`); the ladder in the pre-registered
+section is run that way. The oracle numbers stay as a reference (an upper bound for retrieval
+scoping).
