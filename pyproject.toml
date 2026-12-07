@@ -12,6 +12,7 @@ dependencies = [
     "chromadb>=1.5.9",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
+    "langgraph>=1.2.25",
     "litellm>=1.112.2",
     "pdfplumber>=0.11.11",
     "pydantic>=2.14.4",
