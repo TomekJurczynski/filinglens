@@ -1,0 +1,111 @@
+# Evaluation history
+
+Every row says which commit, dataset split and models produced it. Result files are in
+`evals/results/` (JSON for machines, Markdown for people). All numbers below are on the **dev**
+split (80 questions of `qa_v1.jsonl`); the 20 test questions are untouched until the final report.
+
+## Stage 3 baseline (v0.3.0)
+
+Generator `groq/openai/gpt-oss-120b` (no fallback), judge `anthropic/claude-sonnet-5-5`, mode
+`hybrid_rerank`, chunks 900/120, k=6, `MIN_RELEVANCE_SCORE` 0.63, prompt `qa_v1`.
+
+| run | file | n | faith. | correct. | refusal acc. | false refusal | cost USD |
+|---|---|---|---|---|---|---|---|
+| baseline | `..._answers_dev-baseline-v0-rerun` | 80 | 0.954 | 0.506 | 0.675 | 0.388 | 0.62 |
+| + XBRL facts (`qa_v2`) | `..._answers_dev-facts-v0` | 80 | 0.928 | 0.550 | 0.700 | 0.358 | 0.77 |
+
+- `dev-baseline-v0-rerun` is the complete baseline: the first run lost 13 of 80 questions to the
+  Groq free-tier daily token limit, and those 13 were rerun on the Developer Tier and merged
+  (`--resume-from`). Cost of the first part, about 0.52 USD, is included in the 0.62.
+- Both runs use one sample per question at the providers' default temperature, so a difference
+  of a few questions between two runs is noise. The facts run moved 8 questions down and 11 up;
+  do not read the table as "facts help" until the same run is repeated.
+- Per category (baseline): factual (correctness 0.60) and unanswerable (12 of 12 correct refusals, 0
+  missed) are good. Multi-hop (0.19) and adversarial (0.38) are weak.
+- Faithfulness is high because the system refuses rather than guess. Its weakness is not
+  hallucination but **refusing answerable questions**: 26 of 67 answerable questions.
+
+### Why answerable questions are refused
+
+`refusal_cause` reads the cause from the stored fields (baseline run, answerable questions):
+
+| cause | count | meaning |
+|---|---|---|
+| `guard:number` | 13 | citations fine, but a number in the answer is in no cited chunk |
+| `guard:quote_not_found` | 5 | every citation of the answer was dropped (quote not found in the chunk) |
+| `model` | 8 | the model itself returned `insufficient_evidence` |
+| `relevance` | 0 | nothing was blocked by `MIN_RELEVANCE_SCORE` |
+
+So 18 of 26 attributable refusals come from the citation guard, none from the relevance
+threshold. By category: multi-hop 6 `guard:number` and 1 `model`; factual 3 `quote_not_found`;
+numeric 4 `guard:number`, 2 `quote_not_found`, 2 `model`; comparison 3 `model`; adversarial 3
+`guard:number`, 2 `model`.
+
+Adversarial records: for these the right behaviour is to correct the premise or decline the
+instruction and say what the filing says, and they are labelled `answerable: true`. A refusal
+counts as wrong, so a correct premise correction is lost in two ways:
+1. the model corrects the premise but sets `insufficient_evidence` (q029, q074: judge >= 0.5).
+   These are listed as `premise_corrections` in the result file, not hidden;
+2. the guard removes the correction because it repeats the number of the question while
+   rejecting it ("not 75% of $520B": q081, q028), and that number is in no chunk.
+
+### Proposal (not applied): relax the number rule
+
+Today a number in an answer must occur in a chunk the answer **cites** (or in the facts). Of the
+21 answers that fail the number rule, **13 would pass if the number were allowed to come from
+any chunk retrieved for this query** (`numbers_in_query_evidence`): the model used a correct
+number but cited another chunk. The guard still rejects every number that is in no retrieved
+chunk, so a made-up number is still caught. The cost of the relaxation: a number could be
+attached to a citation that does not contain it.
+
+Two smaller findings from the same data, for the owner to decide separately:
+
+1. `10-Ks` (plural) is counted as the number 10: `\b\d{1,2}-[kq]\b` does not match it. It
+   makes q005, q043 and q060 fail the number rule (q043 would not be rescued by the relaxation). Fix: `-[kq]s?`.
+2. Numbers copied from the question (q081: 75 and 520) could be treated as not claimed, because
+   the answer repeats them to reject them.
+
+None of this is applied: the citation guard is a learning-critical module, and the numbers above
+come from 80 questions with one sample each.
+
+## Retrieval (stage 3, 3.7)
+
+Hit@1 / Hit@5 / MRR / Recall@5 on 67 answerable dev questions, chunk size / overlap 120:
+
+| mode | size | hit@1 | hit@5 | mrr | recall@5 |
+|---|---|---|---|---|---|
+| vector | 600 | 0.284 | 0.604 | 0.411 | 0.460 |
+| vector | 900 | 0.299 | 0.634 | 0.435 | 0.488 |
+| vector | 1200 | 0.351 | 0.619 | 0.478 | 0.507 |
+| hybrid | 600 | 0.321 | 0.701 | 0.480 | 0.515 |
+| hybrid | 900 | 0.351 | 0.619 | 0.491 | 0.516 |
+| hybrid | 1200 | 0.455 | 0.724 | 0.562 | 0.626 |
+| hybrid_rerank | 600 | 0.478 | 0.799 | 0.601 | 0.626 |
+| hybrid_rerank | 900 | 0.515 | 0.754 | 0.614 | 0.611 |
+| hybrid_rerank | 1200 | 0.515 | 0.784 | 0.630 | 0.676 |
+
+- Search mode: `hybrid_rerank` beats `hybrid` and `vector` at every size (Hit@1 0.515 against
+  0.351 at 900). It is the default.
+- Chunk size: with `hybrid_rerank` the three sizes are close: Hit@5 is within 0.045 and
+  the standard error of a hit rate on 67 questions is about 0.05. 1200 is slightly ahead on MRR
+  and Recall@5, 600 on Hit@5. **Decision: keep 900/120.** All answer runs above use it, larger
+  chunks make every prompt longer (cost, and on small rate limits the failures seen in the first
+  dev run), and the difference is inside the noise. 1200 is the data-favoured alternative if
+  recall@5 turns out to matter more than cost; it needs `make reindex` and a repeat of both
+  answer runs.
+
+## Price check (before the first full run)
+
+| model | USD per 1M tokens in / out | source | checked |
+|---|---|---|---|
+| groq/openai/gpt-oss-120b | 0.33 / 0.71 | console.groq.com/docs/models | 2026-12-06 |
+| anthropic/claude-sonnet-5-5 | 2.00 / 10.00 | Anthropic pricing page | 2026-12-06 |
+
+Groq limits seen: free tier 8,000 tokens per minute and 200,000 per day; Developer Tier
+(2026-12-07) 250,000 tokens per minute, 500,000 requests per day.
+
+## Judge calibration
+
+Not done yet: the 30 answers to rate are in `evals/calibration/sample.jsonl`
+(`filinglens judge-rate`, then `filinglens judge-agreement`; target >= 85%). Result:
+_pending the owner's ratings_.

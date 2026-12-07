@@ -4,6 +4,19 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- Answer evaluation (`filinglens eval-answers`): the real pipeline on the dataset, scored by an LLM judge of another family (faithfulness, correctness) and by code (refusal outcome, citation validity, dropped citations); every (company, fiscal year) of a question is searched on its own. Each finished question goes to a journal, and `--resume-from` continues a run after a crash or a rate limit.
+- Refusals are broken down by cause (`relevance`, `model`, `guard:<rule>`), and premise corrections flagged as refusals are listed.
+- `filinglens eval-compare` / `make eval-compare BASE=main`: metric differences between two runs and the questions that got worse; an Evaluation tab in the UI.
+- Judge calibration: `judge-sample`, `judge-rate` and `judge-agreement` for the 30 hand ratings (target agreement 85%).
+- SEC EDGAR client (ticker to CIK, filings, company facts) with a rate limiter, retries and a disk cache; XBRL facts in SQLite (period found by dates, tag candidates, derived percentage change by code); facts reach the prompt (`qa_v2`) and the citation guard.
+- Baseline risk and opportunity report (`POST /report`, Report tab): eight fixed areas, one guarded call per area.
+- Cost cap from response tokens and a price table in `config.py` (`BudgetExceededError`); a judge client without temperature and without fallback; retries that honour the provider's "try again in" hint.
+- `docs/eval-history.md`: baseline results, why answerable questions are refused, a proposal to relax the number rule (not applied), retrieval results and the chunk-size decision.
+
 ### Changed
 
 - `MIN_RELEVANCE_SCORE` is 0.63 (calibrated on the best vector cosine; see the comment in `config.py`).
