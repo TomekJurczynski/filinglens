@@ -233,3 +233,58 @@ def test_real_fixtures_chunk_without_errors() -> None:
         2,
         3,
     ]
+
+
+# --- table headers (experiment, off by default) -------------------------------------------------
+
+HEADER = "Fiscal Year Ended | Sep 28, 2024 | Sep 30, 2023 |\n2025 | 2024 |"
+ROWS = [f"Line item {i} | $ | {1000 + i * 7:,} | $ | {900 + i * 5:,} |" for i in range(30)]
+TABLE = "\n".join([HEADER, *ROWS])
+
+
+def test_table_header_is_the_leading_rows_without_numbers_except_years() -> None:
+    from filinglens.ingestion.chunker import table_header
+
+    assert table_header(TABLE) == HEADER
+    assert table_header("\n".join(ROWS)) == ""  # the first row already has numbers
+    assert table_header("Plain paragraph without rows.") == ""
+    assert table_header("a | b |\nc | d |") == ""  # too short to be split
+
+
+def test_split_tables_repeat_the_header_and_nothing_else_changes() -> None:
+    plain = split_unit(["Intro text.", TABLE], 400, 60)
+    headed = split_unit(["Intro text.", TABLE], 400, 60, table_headers=True)
+    assert [(p.start, p.end, p.new_start, p.paragraph) for p in plain] == [
+        (p.start, p.end, p.new_start, p.paragraph) for p in headed
+    ]  # offsets, and so chunk ids, are the same
+    assert headed[0].text == plain[0].text  # the table begins in the first chunk
+    assert len(plain) > 2
+    for before, after in zip(plain[2:], headed[2:], strict=True):
+        assert after.text == HEADER + "\n" + before.text  # chunks deep inside the table
+
+
+def test_without_the_flag_pieces_are_the_text_slices() -> None:
+    text = unit_text(["Intro text.", TABLE])
+    assert all(p.text == text[p.start : p.end] for p in split_unit(["Intro text.", TABLE], 400, 60))
+
+
+def test_the_embedding_text_has_the_context_prefix_only_when_asked() -> None:
+    from filinglens.core.schemas import Chunk
+    from filinglens.ingestion.pipeline import embedding_text
+
+    chunk = Chunk(
+        chunk_id="a" * 16,
+        text="Some text.",
+        company="apple",
+        doc_id="aapl_10-K_2025",
+        doc_type="10-K",
+        year=2025,
+        location="Item 1A:3",
+        section="Item 1A",
+        paragraph=3,
+        source_label="x",
+    )
+    assert embedding_text(chunk) == "Some text."
+    assert embedding_text(chunk, context_prefix=True) == (
+        "apple | aapl_10-K_2025 | Item 1A\nSome text."
+    )

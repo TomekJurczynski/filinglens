@@ -564,3 +564,79 @@ retrieval does not. Cost per question is 1.4 x rung 1 (two calls, about 4,800 pr
 
 The full 80 are not run. Per the pre-registered rule the outcome is recorded in ADR 0008: rung 1
 is the product and the agent stays a documented experiment.
+
+## Pre-registered: chunking hypotheses, retrieval only (decided 2026-12-07, before any run)
+
+Why: after the agent line was closed (ADR 0008) the weakest categories of the product (rung 1) are
+multi_hop (0.375 correctness) and comparison (0.31); retrieval Hit@5 for the same categories was
+0.53 and 0.50. The cheapest hypotheses are in the chunks themselves. No judge and no generation:
+retrieval metrics only (local models, no network, no cost).
+
+Variants, all with the same embedding model, chunk size 900 and overlap 120:
+
+- **baseline**: the current index.
+- **(a) table headers**: a chunk that starts inside a table after its header rows gets the header
+  rows put in front of its text. The header is the run of leading rows (at most 3, at most 300
+  characters) with no number other than a year. Stored chunk text changes (longer), so the
+  chunk text that the guard, BM25 and the reranker see contains the header; chunk ids do NOT
+  change (they come from company, document, location of the new content and the index in the
+  unit; the header is added after splitting).
+- **(b) context prefix**: the text that is EMBEDDED starts with "company | document | section".
+  The stored chunk text (quotes, guard, BM25, reranker) and the chunk ids are unchanged. The query
+  is embedded as it is.
+- **(a)+(b)**.
+
+Gold chunks: derived from the dataset quotes at evaluation time (`evals/gold.py`), so nothing is
+edited by hand and nothing is stored: with (a) the set of chunks that contain a quote is
+recomputed from the new chunk texts. Only the chunk text, not the ids, differs between variants.
+
+Metric: per-document Hit@5, MRR and Recall@5 on the 67 dev questions with evidence (`eval-retrieval
+--split dev`, ranking depth 15), in the product mode `hybrid_rerank` (the other two modes are
+reported too), overall and for multi_hop + comparison together (24 questions). The dev split only.
+
+**Acceptance rule, fixed now:** a variant is accepted only if, in `hybrid_rerank`, Hit@5 of
+multi_hop + comparison improves by >= 0.05 over the baseline AND overall Hit@5 is not worse than
+the baseline by more than 0.02. The standard error of Hit@5 is about 0.05 at this sample size,
+so a variant that clears the rule is a candidate, not proof; per-question wins and losses are
+reported next to it. If a variant clears the rule, the owner is asked before any judge run
+(budget about 1.2 USD); if none does, the chunking hypotheses are recorded as negative results and
+the code stays behind its flags (off by default).
+
+## Chunking hypotheses, retrieval results (2026-12-07)
+
+67 dev questions with evidence, per-document ranking depth 15, bge-small, chunk 900/120, no LLM,
+no cost. Four indexes built from the same six filings (`data/experiments/chunk_*`, local); the
+baseline rebuilt with the same code reproduces the stage 3 numbers exactly (vector 0.634 / 0.435,
+hybrid 0.619 / 0.491, hybrid_rerank 0.754 / 0.614 for Hit@5 / MRR). All four have 2451 chunks and
+the same chunk ids. Variant (a) changed the stored text of 307 chunks (mean length 745 to 756
+characters); variant (b) changed no stored text.
+
+`hybrid_rerank` (the product mode), Hit@5 / MRR / Recall@5:
+
+| variant | overall (n=67) | multi_hop + comparison (n=24) | per-question Hit@5 vs baseline (all / mh+cmp) |
+|---|---|---|---|
+| baseline | 0.754 / 0.614 / 0.611 | 0.521 / 0.342 / 0.411 | - |
+| (a) table headers | 0.754 / 0.619 / 0.611 | 0.521 / 0.327 / 0.411 | 0 wins, 0 losses |
+| (b) context prefix | **0.836** / 0.641 / 0.701 | **0.708** / 0.439 / 0.578 | 9 wins, 1 loss / 7 wins, 0 losses |
+| (a)+(b) | **0.836** / 0.639 / 0.686 | **0.708** / 0.435 / 0.578 | 8 wins, 0 losses / 7 wins, 0 losses |
+
+The other modes, Hit@5 overall / multi_hop + comparison: vector baseline 0.634 / 0.396, (a) 0.619 /
+0.396, (b) 0.769 / 0.688, (a)+(b) 0.769 / 0.688; hybrid baseline 0.619 / 0.479, (a) 0.634 / 0.479,
+(b) 0.709 / 0.562, (a)+(b) 0.716 / 0.583.
+
+**Against the pre-registered rule** (multi_hop + comparison Hit@5 up by >= 0.05, overall not down
+by more than 0.02, in `hybrid_rerank`): **(b) clears it** (+0.187 and +0.082), as does (a)+(b);
+**(a) does not** (0.000 and 0.000). The standard error of Hit@5 is about 0.05, but the paired
+result is 7 wins and 0 losses on the 24 questions, and the gain shows in all three modes, so it is
+unlikely to be noise. (a) moved nothing: 307 chunks changed, but the questions it was meant for do
+not reach the cut-off 5 because of a missing header; (a)+(b) adds nothing over (b). The likely
+reason for (b): the section, company and document name give each chunk context that a bare
+paragraph or a table row lacks, which matters most for questions that need several parts of a
+filing. This is an explanation, not a measured fact.
+
+Consequences: the stored chunk text and the chunk ids are the same in (b), so quotes, the citation
+guard, BM25 and the reranker are unaffected, but the embeddings differ, so adopting (b) means a
+re-index (`make reindex`) and recording the prefix in the index manifest (a later increment, not
+done here: the code is behind `--context-prefix` and `--table-headers` on `filinglens ingest`, both
+off by default, and the product index is unchanged). Answer quality with (b) has NOT been measured;
+a judge run (about 1.2 USD) needs the owner's approval.
