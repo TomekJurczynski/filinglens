@@ -242,3 +242,38 @@ is compared with (run B, qa_v3). Judged with the v2 prompts (cost 0.11 USD).
   found nothing). Now: after a step that found nothing the plan's own untried query goes first,
   a failed plan is retried once, and an empty report says why (no evidence / findings removed
   by the guard / model failures) instead of "0 risk findings".
+
+## Judge v3 (2026-12-07): evidence, claim types, and the qa_v3 acceptance record
+
+Owner's rating of the fresh sample b (15 answers from run B) against `judge_faithfulness_v2`:
+correctness exact 93%, within 0.5 100%; faithfulness 71% (n=14), overall 82% (target 85%). The
+four faithfulness differences were all the judge being stricter: q027 (an absence claim, 0.00),
+q068 (a detail in the cited chunk beyond the truncated quote the owner was shown, 0.60), q081
+(0.80) and q100 (0.57), where every factual claim is supported and the answer only adds
+evaluative phrasing. Two causes: the human saw a quote string, the judge a different view than
+the human; and the judge treated evaluative phrases as claims.
+
+`judge_faithfulness_v3` (spec 9.2): the judge reads the full text of the cited chunks, all other
+chunks retrieved for the query and the facts block; the rating tool (`judge-rate`) shows the same
+cited chunk text. Claims are factual (numbers, names, dates, legal status, events, scope, causes,
+absences) or interpretations. Interpretations that restate the direction of supported facts do
+not lower the score and are counted separately (`interpretations`, "interpretation beyond
+evidence"); one that adds a fact or reverses the evidence is an unsupported claim. An absence
+claim is supported when no retrieved chunk contains the thing; a false one is caught by
+correctness. Binary label: faithful = no unsupported factual claim (`faithfulness == 1.0`); the
+fraction stays as a secondary figure. Results now store `evidence` per answer (chunk label, full
+text, cited or not); older results get it by retrieving again with the local models (a cited quote
+that is no longer found is reported).
+
+The 45 rated answers (30 + 15) were used to tune this prompt. The agreement measured on them is
+a sanity check, **not an independent estimate**; the independent estimate comes from the 15 agent
+answers the owner rates later.
+
+**qa_v3 acceptance, as recorded.** The literal criterion (at most one additional wrong answer on
+the 13 unanswerable questions; faithfulness not down by more than 2 points) was **missed** on the
+first part: 2 additional wrong answers (q032, q059) against 0 in run A. Both cases were read:
+they are partial answers (q032 says the filing does not disclose the dollar figure and gives the
+11% digital share; q059 declines the buy/sell call and reports the repurchase price), not
+hallucinations. The owner decided to keep qa_v3. The metric is reported both ways from now on:
+`wrong_answer` as defined (an answer where a refusal was due) and the correctness the judge gives
+on the unanswerable questions.

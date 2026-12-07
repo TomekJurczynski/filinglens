@@ -98,6 +98,7 @@ def test_rejudge_scores_again_and_asks_faithfulness_for_everything_but_the_bare_
         "question": "Q",
         "reference": "R",
         "cited": [],
+        "evidence": [],
         "answer": "A fact.",
     }
     bare = {**stated, "question_id": "q2", "answer": INSUFFICIENT}
@@ -110,7 +111,7 @@ def test_rejudge_scores_again_and_asks_faithfulness_for_everything_but_the_bare_
         ]
     )
     again, cost = rejudge([stated, bare], judge)
-    assert again[0]["correctness"] == 1.0 and again[0]["faithfulness"] == 0.0  # no quote
+    assert again[0]["correctness"] == 1.0 and again[0]["faithfulness"] == 0.0  # no evidence at all
     assert again[1]["correctness"] == 0.0 and again[1]["faithfulness"] is None
     assert cost > 0 and len(judge.calls) == 3
 
@@ -123,3 +124,43 @@ def test_a_new_sample_never_repeats_an_answer_that_was_rated_before() -> None:
     earlier = {"q000", "q001", "q002"}
     sample = pick_sample(rows, n=5, exclude=earlier)
     assert len(sample) == 5 and not {q["question_id"] for q in sample} & earlier
+
+
+def test_evidence_is_rebuilt_and_the_cited_chunk_is_found_by_label_and_quote() -> None:
+    from datetime import date
+    from types import SimpleNamespace
+
+    from filinglens.core.interfaces import Retrieval
+    from filinglens.core.schemas import Chunk, ScoredChunk
+    from filinglens.evals.calibration import attach_evidence
+
+    def chunk(i: int, text: str) -> Chunk:
+        return Chunk(
+            chunk_id=f"c{i}",
+            text=text,
+            company="apple",
+            doc_id="apple_10-K_2026",
+            doc_type="10-K",
+            year=2026,
+            period_end=date(2026, 9, 26),
+            location=f"Item 1A:{i}",
+            section="Item 1A",
+            paragraph=i,
+            source_label=f"apple_10-K_2026, Item 1A, para {i}",
+        )
+
+    class Fixed:
+        def retrieve(self, query: str, **kw: Any) -> Retrieval:
+            hits = [chunk(1, "Tariffs may raise costs."), chunk(2, "Suppliers sit in Asia.")]
+            return Retrieval([ScoredChunk(chunk=c, score=0.9) for c in hits], 0.8)
+
+    record = SimpleNamespace(question="What risks?", companies=["apple"], periods=[])
+    row = {
+        "question_id": "q1",
+        "cited": ["apple_10-K_2026, Item 1A, para 2 | Suppliers sit in Asia."],
+    }
+    gone = {"question_id": "q1", "cited": ["apple_10-K_2026, Item 1A, para 9 | Not any more."]}
+    rows, stale = attach_evidence([row, gone], {"q1": record}, Fixed(), mode="hybrid", k=6)  # type: ignore[arg-type]
+    assert [r["cited"] for r in rows[0]["evidence"]] == [False, True]
+    assert rows[0]["evidence"][1]["text"] == "Suppliers sit in Asia."
+    assert stale == ["q1"]  # the second row cites a chunk that is no longer retrieved
