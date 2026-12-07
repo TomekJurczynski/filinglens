@@ -257,3 +257,44 @@ def test_any_long_enough_substring_of_the_chunk_passes(text: str, start: int, le
     piece = text[start : start + length]
     if len(normalize_ws(piece)) >= 10:
         assert check_citation(Cite("p", piece), {"p": chunk}) is None
+
+
+# --- ADR 0006: a number may come from any chunk of this query's evidence --------------------
+
+OTHER = make_chunk("c2", "Membership fee income was 4,580 million in fiscal 2025.")
+TWO = {"c1": make_chunk(), "c2": OTHER}
+CITE_C1 = [Cite("c1", "single source suppliers located in Asia")]
+
+
+def test_a_number_from_an_uncited_chunk_of_the_evidence_is_supported_and_reported() -> None:
+    result = verify_text("Suppliers are in Asia; fees were $4,580 million.", CITE_C1, TWO)
+    assert result.ok and result.unsupported_numbers == []
+    assert result.numbers_from_uncited == {"4580": ["c2"]}
+
+
+def test_a_number_in_a_cited_chunk_is_not_reported_as_uncited() -> None:
+    result = verify_text("Net sales were $416,161 million.", CITE_C1, TWO)
+    assert result.ok and result.numbers_from_uncited == {}
+
+
+def test_a_number_in_no_chunk_of_the_evidence_is_still_unsupported() -> None:
+    result = verify_text("Suppliers are in Asia; fees were $4,581 million.", CITE_C1, TWO)
+    assert result.unsupported_numbers == ["4581"] and not result.ok
+
+
+def test_a_supported_number_does_not_replace_the_need_for_a_valid_citation() -> None:
+    result = verify_text("Fees were $4,580 million.", [Cite("c2", "this quote is nowhere")], TWO)
+    assert result.unsupported_numbers == [] and not result.ok  # no kept citation
+
+
+def test_numbers_written_in_the_question_are_not_claims() -> None:
+    text = "Not 75%: Walmart U.S. was 68% of sales."
+    cites = [Cite("c1", "single source suppliers located in Asia")]
+    assert verify_text(text, cites, TWO, question="Is it 75% of sales?").unsupported_numbers == [
+        "68"
+    ]
+    assert "75" in verify_text(text, cites, TWO).unsupported_numbers
+
+
+def test_the_plural_of_10_k_is_not_a_number() -> None:
+    assert numbers("The 10-Ks and the 10-K show the same.") == []

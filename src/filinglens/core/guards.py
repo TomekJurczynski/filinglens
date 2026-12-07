@@ -61,6 +61,9 @@ class GuardResult[C2: Cited]:
     kept: list[C2]
     dropped: list[Dropped] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
+    # numbers that no cited chunk contains but other chunks of the same evidence do:
+    # number -> ids of those chunks (kept visible so a wrong company or year can be found)
+    numbers_from_uncited: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -76,7 +79,7 @@ _NON_FACTUAL = [
     for p in (
         r"\bitems?\s+\d{1,2}[a-c]?(?:\s*(?:,|and|or|through|to|-)\s*\d{1,2}[a-c]?)*",
         r"\bforms?\s+\d{1,2}(?:-[a-z])?\b",
-        r"\b\d{1,2}-[kq]\b",  # 10-K, 10-Q, 8-K
+        r"\b\d{1,2}-[kq]s?\b",  # 10-K, 10-Q, 8-K and their plurals
         r"\b(?:fy|q)\s?\d{1,4}\b",  # FY2026, Q3
         r"^\s*\(?\d{1,2}[.)]\s",  # list markers at the start of a line
         r"\(\d{1,2}\)",  # (1) footnote or list marker
@@ -116,9 +119,14 @@ def claimed_numbers(text: str, chunks: Sequence[Chunk]) -> list[str]:
     return [n for n in number_tokens(cleaned) if n not in years]
 
 
-def unsupported_numbers(text: str, sources: Sequence[Chunk]) -> list[str]:
-    """Numbers claimed in `text` that occur in none of the `sources` (exact comparison)."""
-    available = {n for c in sources for n in number_tokens(c.text)}
+def unsupported_numbers(
+    text: str, sources: Sequence[Chunk], ignore: Sequence[str] = ()
+) -> list[str]:
+    """Numbers claimed in `text` that occur in none of the `sources` (exact comparison).
+
+    `ignore` lists numbers that are not claims here: those the user wrote in the question, which an
+    answer repeats in order to correct them ("not 75%, but 68%")."""
+    available = {n for c in sources for n in number_tokens(c.text)} | set(ignore)
     missing = [n for n in claimed_numbers(text, sources) if n not in available]
     return list(dict.fromkeys(missing))  # each once, in order of appearance
 
@@ -171,11 +179,14 @@ def verify_text[C: Cited](
     citations: Sequence[C],
     evidence: Mapping[str, Chunk],
     extra_sources: Sequence[Chunk] = (),
+    question: str = "",
 ) -> GuardResult[C]:
     """Run all three checks for one claim (an answer or a finding explanation).
 
-    `extra_sources` are texts whose numbers may be used without a citation: the XBRL facts block
-    that the prompt gave the model (a number must still occur there exactly)."""
+    A number of the text must occur exactly in a chunk of this query's evidence (not only in a
+    cited one: ADR 0006), or in `extra_sources`, the XBRL facts block that the prompt gave the
+    model. Numbers written in the `question` are not claims. The claim still needs a valid
+    citation, and `numbers_from_uncited` lists the numbers that rest on an uncited chunk."""
     kept: list[C] = []
     dropped: list[Dropped] = []
     for citation in citations:
@@ -184,8 +195,17 @@ def verify_text[C: Cited](
             kept.append(citation)
         else:
             dropped.append(Dropped(citation.chunk_id, citation.quote, reason))
-    sources = [*{c.chunk_id: evidence[c.chunk_id] for c in kept}.values(), *extra_sources]
-    return GuardResult(kept, dropped, unsupported_numbers(text, sources))
+    cited = [*{c.chunk_id: evidence[c.chunk_id] for c in kept}.values(), *extra_sources]
+    sources = [*evidence.values(), *extra_sources]
+    asked = number_tokens(question)
+    unsupported = unsupported_numbers(text, sources, asked)
+    from_cited = {n for c in cited for n in number_tokens(c.text)} | set(asked)
+    uncited = {
+        n: [c.chunk_id for c in evidence.values() if n in number_tokens(c.text)]
+        for n in claimed_numbers(text, sources)
+        if n not in from_cited and n not in unsupported
+    }
+    return GuardResult(kept, dropped, unsupported, uncited)
 
 
 def guard_findings(
