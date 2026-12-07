@@ -4,6 +4,10 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- `/compare` (prompt `compare_v2`): a company with no findings is spoken about by code only. The summary may not mention it (checked by name and ticker, otherwise replaced by a plain sentence) and the code appends "No findings for <company> in the retrieved excerpts." The prompt omits the evidence block of a company that did not pass the relevance gate.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
