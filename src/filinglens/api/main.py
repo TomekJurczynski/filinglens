@@ -248,6 +248,9 @@ def create_app(deps: Deps) -> FastAPI:
         companies = [company_for_ticker(manifest, t) for t in body.tickers]
         if not settings.llm_model:
             raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
+        # Read in this thread: the facts store is a SQLite connection bound to the thread that
+        # created it, and build_comparison runs in a worker thread.
+        facts = {company: deps.facts_for(manifest, company) for company in companies}
         trace = start_trace("compare", request, companies=",".join(companies))
         try:
             result = await asyncio.wait_for(
@@ -260,7 +263,7 @@ def create_app(deps: Deps) -> FastAPI:
                     mode=settings.retrieval_mode,
                     k=settings.top_k_final,
                     min_relevance=settings.min_relevance_score,
-                    facts_of=lambda company: deps.facts_for(manifest, company),
+                    facts_of=lambda company: facts[company],
                     request_id=request.state.request_id,
                     trace=trace,
                 ),
