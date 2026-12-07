@@ -1,6 +1,6 @@
 """LLM judges and the two metrics that need no judge (docs/01, section 9.2).
 
-faithfulness      share of the answer's claims that the retrieved excerpts support
+faithfulness      share of the answer's factual claims that the retrieved evidence supports
 correctness       0 / 0.5 / 1 against the reference answer
 refusal accuracy  the system refused exactly when the question is not answerable (no LLM)
 citation validity share of the model's citations that passed the citation guard (no LLM)
@@ -9,23 +9,25 @@ The judge model must come from another family than the generator and is called w
 temperature (see LiteLLMClient.judge_from_settings). Judge prompts are versioned files.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from filinglens.core.interfaces import LLMClient, Message
 from filinglens.core.prompts import render_prompt
 
-FAITHFULNESS_PROMPT = "judge_faithfulness_v2"
+FAITHFULNESS_PROMPT = "judge_faithfulness_v3"
 CORRECTNESS_PROMPT = "judge_correctness_v2"
 ALLOWED_SCORES = (0.0, 0.5, 1.0)
 
 
 class Claim(BaseModel):
     claim: str
+    kind: Literal["factual", "interpretation"] = "factual"
     supported: bool
+    beyond_evidence: bool = False  # interpretations only: the evaluation is not in the evidence
 
 
 class FaithfulnessVerdict(BaseModel):
@@ -51,13 +53,26 @@ class Judged:
     score: float | None
     detail: str
     cost_usd: float
+    interpretations: int = 0  # faithfulness only: interpretations beyond the evidence (reported)
 
 
 def _clean(text: str) -> str:
     """Keep model output from closing the tag it is placed in."""
-    for tag in ("answer", "question", "reference", "document", "cited_quotes", "facts"):
+    for tag in (
+        "answer",
+        "question",
+        "reference",
+        "document",
+        "cited_chunks",
+        "other_retrieved_chunks",
+        "facts",
+    ):
         text = text.replace(f"</{tag}", f"&lt;/{tag}").replace(f"<{tag}", f"&lt;{tag}")
     return text
+
+
+def _chunk_block(rows: Sequence[Mapping[str, Any]]) -> str:
+    return "\n\n".join(f"[{r['label']}]\n{_clean(r['text'])}" for r in rows) or "(none)"
 
 
 def judge_faithfulness(
@@ -65,35 +80,41 @@ def judge_faithfulness(
     *,
     question: str,
     answer: str,
-    citations: Sequence[str],
+    evidence: Sequence[Mapping[str, Any]],
     facts: str = "",
 ) -> Judged:
-    """Is every claim of `answer` backed by the quotes it cites (`citations`: "label | quote")?
+    """Does `answer` stay within its evidence? `evidence` holds every chunk retrieved for the
+    question as {"label", "text", "cited"}; the full text of the cited ones is shown first.
 
-    The score is the share of supported claims. The binary label a human gives ("is every claim
-    backed?") is `score == 1.0`: one unsupported claim in a due diligence answer is a defect, so
-    the threshold is "no unsupported claim", not a share. An answer with factual claims and no
-    cited quote scores 0 without asking the judge to be generous about it."""
-    quotes = "\n".join(f"- {_clean(c)}" for c in citations) or "(none)"
+    Factual claims (numbers, names, dates, legal status, events, scope, absences) must be backed
+    by the evidence. Interpretations that only restate the direction of backed facts do not count
+    as claims; they are reported in `Judged.interpretations` (those beyond the evidence). An
+    interpretation is unfaithful only when it adds a fact or reverses the evidence.
+
+    The score is the share of supported claims. The binary label ("faithful") is `score == 1.0`:
+    no unsupported factual claim. Facts with no evidence at all score 0."""
     prompt = render_prompt(
         FAITHFULNESS_PROMPT,
         question=_clean(question),
         answer=_clean(answer),
-        quotes=quotes,
+        cited=_chunk_block([r for r in evidence if r.get("cited")]),
+        others=_chunk_block([r for r in evidence if not r.get("cited")]),
         facts=_clean(facts) or "(none)",
     )
     verdict, response = llm.complete_structured(
         [Message(role="user", content=prompt)], FaithfulnessVerdict
     )
-    if not verdict.claims:
-        return Judged(None, "no factual claims", response.cost_usd)
-    if not citations and not facts:
-        claims = "; ".join(c.claim for c in verdict.claims)
-        return Judged(0.0, f"factual claims without a cited quote: {claims}", response.cost_usd)
-    unsupported = [c.claim for c in verdict.claims if not c.supported]
-    score = 1 - len(unsupported) / len(verdict.claims)
+    counted = [c for c in verdict.claims if c.kind == "factual" or not c.supported]
+    beyond = sum(1 for c in verdict.claims if c.kind == "interpretation" and c.beyond_evidence)
+    if not counted:
+        return Judged(None, "no factual claims", response.cost_usd, beyond)
+    if not evidence and not facts:
+        claims = "; ".join(c.claim for c in counted)
+        return Judged(0.0, f"factual claims without any evidence: {claims}", response.cost_usd)
+    unsupported = [c.claim for c in counted if not c.supported]
+    score = 1 - len(unsupported) / len(counted)
     detail = "; ".join(unsupported) if unsupported else "all claims supported"
-    return Judged(score, detail, response.cost_usd)
+    return Judged(score, detail, response.cost_usd, beyond)
 
 
 def judge_correctness(llm: LLMClient, *, question: str, reference: str, answer: str) -> Judged:

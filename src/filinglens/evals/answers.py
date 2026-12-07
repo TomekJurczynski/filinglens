@@ -35,6 +35,7 @@ from filinglens.core.qa import (
     facts_source,
 )
 from filinglens.evals.dataset import QARecord
+from filinglens.evals.evidence import evidence_rows
 from filinglens.evals.judges import (
     CORRECTNESS_PROMPT,
     FAITHFULNESS_PROMPT,
@@ -128,8 +129,11 @@ class AnswerResult:
     number_scope_mismatch: list[str] = field(default_factory=list)
     faithfulness: float | None = None
     faithfulness_detail: str = ""
+    interpretations: int = 0  # interpretations beyond the evidence (not counted as claims)
     correctness: float | None = None
     correctness_detail: str = ""
+    # every chunk retrieved for the question (label, full text, cited or not): what the judge sees
+    evidence: list[dict[str, Any]] = field(default_factory=list)
     generator_cost: float = 0.0
     judge_cost: float = 0.0
     error: str = ""
@@ -183,6 +187,7 @@ def answer_one(
     result.cited = [f"{c.source_label} | {c.quote}" for c in answer.citations]
     result.generator_cost, result.dropped_citations = meta.cost_usd, meta.dropped_citations
     hits = scoped.last.chunks if scoped.last else []
+    result.evidence = evidence_rows(hits, {c.chunk_id for c in answer.citations})
     output = recorder.last_output
     if output is not None:  # the LLM was called: look at what the guard did with its output
         evidence = {h.chunk.chunk_id: h.chunk for h in hits}
@@ -213,10 +218,11 @@ def answer_one(
                 judge,
                 question=record.question,
                 answer=result.answer,
-                citations=result.cited,
+                evidence=result.evidence,
                 facts=facts,
             )
             result.faithfulness, result.faithfulness_detail = faithful.score, faithful.detail
+            result.interpretations = faithful.interpretations
             result.judge_cost += faithful.cost_usd
     return result
 
@@ -414,6 +420,7 @@ def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "answers_failed_on_numbers": sum(1 for r in done if r.unsupported_numbers),
         "answers_with_uncited_numbers": sum(1 for r in done if r.numbers_from_uncited),
         "answers_with_number_scope_mismatch": sum(1 for r in done if r.number_scope_mismatch),
+        "answers_with_interpretation_beyond_evidence": sum(1 for r in done if r.interpretations),
         "cost_usd": sum(r.generator_cost + r.judge_cost for r in done),
     }
 

@@ -16,13 +16,15 @@ Correctness is compared on the three-level scale, exactly and within one step.
 import json
 import random
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from filinglens.core.interfaces import LLMClient
+from filinglens.core.interfaces import LLMClient, Retriever
 from filinglens.core.qa import INSUFFICIENT
+from filinglens.evals.dataset import QARecord
+from filinglens.evals.evidence import rebuild_evidence
 from filinglens.evals.judges import judge_correctness, judge_faithfulness
 
 SAMPLE_SIZE = 30
@@ -125,12 +127,41 @@ def needs_faithfulness(answer: dict[str, Any]) -> bool:
     return bool(answer["answer"] != INSUFFICIENT)
 
 
+def attach_evidence(
+    rows: Sequence[dict[str, Any]],
+    records: Mapping[str, QARecord],
+    retriever: Retriever,
+    *,
+    mode: str,
+    k: int,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Give every row the chunks its answer was written from (rows that have them keep them).
+
+    Returns the rows and the ids of the questions whose cited quotes were not all found again in
+    the retrieval (the index changed since the run: the evidence is not exactly what the model
+    saw)."""
+    out: list[dict[str, Any]] = []
+    stale: list[str] = []
+    for row in rows:
+        if row.get("evidence"):
+            out.append(row)
+            continue
+        rebuilt, found = rebuild_evidence(
+            records[row["question_id"]], retriever, row["cited"], mode=mode, k=k
+        )
+        if found < len(row["cited"]):
+            stale.append(row["question_id"])
+        out.append({**row, "evidence": rebuilt})
+    return out, stale
+
+
 def rejudge(
     sample: Sequence[dict[str, Any]], judge: LLMClient
 ) -> tuple[list[dict[str, Any]], float]:
     """Judge the stored answers again with the current judge prompts (judge calls only).
 
-    Returns the answers with new `correctness` and `faithfulness`, and the cost in USD."""
+    Every row needs its `evidence` (see `attach_evidence`). Returns the answers with new
+    `correctness`, `faithfulness` and `interpretations`, and the cost in USD."""
     out: list[dict[str, Any]] = []
     cost = 0.0
     for q in sample:
@@ -139,12 +170,17 @@ def rejudge(
         )
         row = {**q, "correctness": correct.score, "correctness_detail": correct.detail}
         cost += correct.cost_usd
-        row["faithfulness"], row["faithfulness_detail"] = None, ""
+        row["faithfulness"], row["faithfulness_detail"], row["interpretations"] = None, "", 0
         if needs_faithfulness(q):
             faithful = judge_faithfulness(
-                judge, question=q["question"], answer=q["answer"], citations=q["cited"]
+                judge,
+                question=q["question"],
+                answer=q["answer"],
+                evidence=q["evidence"],
+                facts=q.get("facts", ""),
             )
             row["faithfulness"], row["faithfulness_detail"] = faithful.score, faithful.detail
+            row["interpretations"] = faithful.interpretations
             cost += faithful.cost_usd
         out.append(row)
     return out, cost

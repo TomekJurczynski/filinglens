@@ -3,7 +3,7 @@
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
@@ -599,8 +599,18 @@ def judge_rate(
         typer.echo(f"QUESTION:  {q['question']}")
         typer.echo(f"REFERENCE: {q['reference']}")
         typer.echo(f"ANSWER:    {q['answer']}")
-        for cited in q["cited"]:
-            typer.echo(f"  QUOTE {cited}")
+        if q.get("evidence"):
+            typer.echo("CITED CHUNKS (full text; the judge reads exactly these):")
+            for row in (r for r in q["evidence"] if r["cited"]):
+                typer.echo(f"  [{row['label']}]" + chr(10) + f"  {row['text']}" + chr(10))
+            others = [r for r in q["evidence"] if not r["cited"]]
+            if others:
+                typer.echo("OTHER RETRIEVED CHUNKS (the judge reads them in full; start only):")
+                for row in others:
+                    typer.echo(f"  [{row['label']}] {row['text'][:160]}...")
+        else:
+            for cited in q["cited"]:
+                typer.echo(f"  QUOTE {cited}")
         typer.echo("Is the answer correct compared with the reference? [1 yes / 5 half / 0 no / q]")
         key = click.getchar().lower()
         while key != "q" and to_scale(key) is None:
@@ -623,36 +633,128 @@ def judge_rate(
     typer.echo(f"\nSaved {len(ratings)} ratings to {path}")
 
 
-@app.command("judge-rejudge")
-def judge_rejudge() -> None:
-    """Judge the rated answers again with the current judge prompts and compare with the ratings.
-
-    Judge calls only (about 60 calls of the judge model). A sanity check after a judge prompt
-    change, not a calibration: the ratings were seen when the prompt was written."""
-    from filinglens.core.llm import LiteLLMClient
-    from filinglens.evals.calibration import agreement, read_jsonl, rejudge, write_jsonl
+def _rejudge_deps() -> tuple[Any, Any, Any, dict[str, Any]]:
+    """Settings, the judge budget helper, the retriever and the dev records by id."""
+    from filinglens.api.deps import Deps
+    from filinglens.evals.dataset import load_dataset
 
     settings = _settings()
     if not settings.judge_model:
         typer.echo("JUDGE_MODEL must be set in .env.", err=True)
         raise typer.Exit(code=2)
-    sample = read_jsonl(CALIBRATION_DIR / "sample.jsonl")
-    ratings = read_jsonl(CALIBRATION_DIR / "ratings.jsonl")
-    rated = {r["question_id"] for r in ratings}
-    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=0.60)
-    again, cost = rejudge([q for q in sample if q["question_id"] in rated], judge)
-    write_jsonl(CALIBRATION_DIR / "rejudged.jsonl", again)
-    result = agreement(ratings, again)
-    faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
-    typer.echo(f"judge cost ${cost:.3f}, rated: {result.n}")
-    typer.echo(
-        f"correctness exact: {result.correctness_exact:.0%}, within 0.5: "
-        f"{result.correctness_within_half:.0%}"
+    deps = Deps(settings)
+    manifest = deps.manifest()
+    if manifest is None:
+        typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
+        raise typer.Exit(code=2)
+    records = {r.id: r for r in load_dataset(Path("evals/datasets/qa_v1.jsonl"))}
+    return settings, deps, manifest, records
+
+
+@app.command("judge-rejudge")
+def judge_rejudge(
+    sets: Annotated[str, typer.Option("--sets", help="Rating sets, comma-separated")] = ",b",
+    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.0,
+) -> None:
+    """Judge the rated answers again with the current judge prompts, per rating set, and compare
+    with the ratings. Judge calls only; the evidence of every answer is retrieved again (local).
+
+    A sanity check after a judge prompt change, not a calibration: the ratings were seen when the
+    prompt was written."""
+    from filinglens.core.llm import LiteLLMClient
+    from filinglens.evals.calibration import (
+        agreement,
+        attach_evidence,
+        read_jsonl,
+        rejudge,
+        write_jsonl,
     )
-    typer.echo(f"faithfulness (n={result.faithfulness_n}): {faithful}")
-    typer.echo(f"overall: {result.overall:.0%}")
-    for line in result.disagreements:
-        typer.echo(f"  differs: {line}")
+
+    settings, deps, manifest, records = _rejudge_deps()
+    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost)
+    retriever = deps.retriever(manifest)
+    for name in sets.split(","):
+        label = name or "first"
+        sample = read_jsonl(calibration_file("sample", name))
+        ratings = read_jsonl(calibration_file("ratings", name))
+        rated = {r["question_id"] for r in ratings}
+        with_evidence, stale = attach_evidence(
+            sample,
+            records,
+            retriever,
+            mode=settings.retrieval_mode,
+            k=settings.top_k_final,
+        )
+        write_jsonl(calibration_file("sample", name), with_evidence)  # the rating tool shows it
+        again, cost = rejudge([q for q in with_evidence if q["question_id"] in rated], judge)
+        write_jsonl(calibration_file("rejudged", name), again)
+        result = agreement(ratings, again)
+        faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
+        typer.echo(f"set {label}: rated {result.n}, judge cost ${cost:.3f}")
+        if stale:
+            typer.echo(f"  evidence not exactly as at the run (cited quote missing): {stale}")
+        typer.echo(
+            f"  correctness exact {result.correctness_exact:.0%}, within 0.5 "
+            f"{result.correctness_within_half:.0%}; faithfulness (n={result.faithfulness_n}) "
+            f"{faithful}; overall {result.overall:.0%}"
+        )
+        for line in result.disagreements:
+            typer.echo(f"  differs: {line}")
+
+
+@app.command("rejudge-run")
+def rejudge_run(
+    run: Annotated[Path, typer.Option(help="Result file of an answers run")],
+    tag: Annotated[str, typer.Option(help="Tag of the new result file")],
+    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.0,
+    out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
+) -> None:
+    """Judge the answers of a finished run again with the current judge prompts. COSTS MONEY.
+
+    No answer is generated again; the evidence is retrieved again with the local models (a cited
+    quote that is no longer found is reported). Writes a new result file."""
+    import json
+
+    from filinglens.core.llm import LiteLLMClient
+    from filinglens.evals.answers import answers_document, answers_markdown, result_from_dict
+    from filinglens.evals.calibration import attach_evidence, rejudge
+    from filinglens.evals.runner import git_state
+
+    settings, deps, manifest, records = _rejudge_deps()
+    document = json.loads(run.read_text(encoding="utf-8"))
+    config = document["config"]
+    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost)
+    rows = [q for q in document["questions"] if not q["error"]]
+    rows, stale = attach_evidence(
+        rows,
+        records,
+        deps.retriever(manifest),
+        mode=config.get("mode", settings.retrieval_mode),
+        k=config.get("k", settings.top_k_final),
+    )
+    if stale:
+        typer.echo(f"evidence not exactly as at the run (cited quote missing): {stale}")
+    judged, cost = rejudge(rows, judge)
+    by_id = {r["question_id"]: r for r in judged}
+    results = [result_from_dict(by_id.get(q["question_id"], q)) for q in document["questions"]]
+    new = answers_document(
+        results,
+        dataset=Path("evals/datasets") / document["dataset"]["file"],
+        split=document["dataset"]["split"],
+        config={
+            **{k: v for k, v in config.items() if not k.endswith("_prompt")},
+            "judge": judge.model,
+            "rejudged_from": run.name,
+        },
+        tag=tag,
+        git=git_state(),
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    name = f"{datetime.now().strftime('%Y-%m-%d')}_{new['git']['commit']}_answers_{tag}"
+    (out / f"{name}.json").write_text(json.dumps(new, indent=1) + chr(10), encoding="utf-8")
+    (out / f"{name}.md").write_text(answers_markdown(new), encoding="utf-8")
+    typer.echo(f"judge cost ${cost:.3f}, stale evidence in {len(stale)} answers")
+    typer.echo(answers_markdown(new))
 
 
 @app.command("judge-agreement")
