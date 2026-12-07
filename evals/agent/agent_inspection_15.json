@@ -1,0 +1,984 @@
+[
+ {
+  "id": "q001",
+  "category": "factual",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0031,
+  "coverage": {
+   "supply_chain_operational_risks/walmart/2026": 3
+  },
+  "best_scores": [
+   0.8271014094352722,
+   0.8251323103904724
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "supply_chain_operational_risks",
+    "args": "company='walmart', k=3, query='Our operations may be disrupted by supply chain risks', section='Item 1A', year=2026",
+    "ok": true,
+    "new_chunks": 3,
+    "best_score": 0.8271014094352722,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "supply_chain_operational_risks",
+    "args": "company='walmart', k=3, query='supply chain disruptions could affect our operations', section='Item 1A', year=2026",
+    "ok": true,
+    "new_chunks": 1,
+    "best_score": 0.8251323103904724,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "The FY2026 10‑K lists a range of risks that could disrupt Walmart’s supply chain or overall operations, including pandemics, epidemics or contagious disease outbreaks; natural disasters, climate change, geopolitical or catastrophic events; cybersecurity attacks that could sabotage information systems and supply‑chain continuity; disruptions to pharmaceutical supplies from vendors; and violent or terrorist incidents, vandalism, or other acts affecting suppliers, transportation routes, stores or distribution centers."
+ },
+ {
+  "id": "q002",
+  "category": "numeric",
+  "answerable": true,
+  "stop_reason": "no_progress",
+  "steps": 2,
+  "cost_usd": 0.004,
+  "coverage": {
+   "revenue_change/walmart/2025": 0,
+   "revenue_change/walmart/2026": 0,
+   "operating_income_change/walmart/2025": 0,
+   "operating_income_change/walmart/2026": 0
+  },
+  "best_scores": [],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "get_financial_table",
+    "area": "revenue_change/walmart/2025",
+    "args": "metrics=['revenue', 'operating_income'], ticker='WMT', years=[2025, 2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'revenue_change/walmart/2025'; use one of ['operating_income_change', 'revenue_change']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "revenue_change/walmart/2026",
+    "args": "company='walmart', k=6, query='Total revenue for fiscal year 2026', section=None, year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'revenue_change/walmart/2026'; use one of ['operating_income_change', 'revenue_change']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "operating_income_change/walmart/2026",
+    "args": "company='walmart', k=6, query='Operating income for fiscal year 2026', section=None, year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'operating_income_change/walmart/2026'; use one of ['operating_income_change', 'revenue_change']"
+   },
+   {
+    "step": 2,
+    "tool": "get_financial_table",
+    "area": "revenue_change/walmart/2025",
+    "args": "metrics=['revenue'], ticker='WMT', years=[2025, 2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'revenue_change/walmart/2025'; use one of ['operating_income_change', 'revenue_change']"
+   },
+   {
+    "step": 2,
+    "tool": "get_financial_table",
+    "area": "operating_income_change/walmart/2025",
+    "args": "metrics=['operating_income'], ticker='WMT', years=[2025, 2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'operating_income_change/walmart/2025'; use one of ['operating_income_change', 'revenue_change']"
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "revenue_change/walmart/2026",
+    "args": "company='walmart', k=6, query='Walmart total revenue for fiscal year 2026', section=None, year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'revenue_change/walmart/2026'; use one of ['operating_income_change', 'revenue_change']"
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The indexed filings do not contain enough evidence to answer this question."
+ },
+ {
+  "id": "q005",
+  "category": "multi_hop",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0032,
+  "coverage": {
+   "new_risks_legal_proceedings/walmart/2025": 4,
+   "new_risks_legal_proceedings/walmart/2026": 3
+  },
+  "best_scores": [
+   0.7149571180343628,
+   0.6846593022346497
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "new_risks_legal_proceedings",
+    "args": "company='walmart', k=6, query='disclosed new legal proceedings', section='Item 1A', year=2025",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7149571180343628,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "new_risks_legal_proceedings",
+    "args": "company='walmart', k=6, query='disclosed new legal proceedings', section='Item 1A', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.6846593022346497,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "In the FY2026 10‑K Walmart adds several risk disclosures that were not present in the FY2025 filing.  It now warns that product packaging may contain \"incorrect weight or measurement, or contain misrepresentations about country of origin or assembly\" in addition to the earlier PFAS and recyclability concerns.  It also highlights exposure related to its relationships with drug suppliers and third‑party payers and the possibility of \"significant fines or monetary damages\" if it fails to comply with legal or regulatory requirements in the United States or other countries."
+ },
+ {
+  "id": "q006",
+  "category": "factual",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.003,
+  "coverage": {
+   "import_share_us/walmart/2026": 5,
+   "import_sources_us/walmart/2026": 6
+  },
+  "best_scores": [
+   0.7542473077774048,
+   0.7818162441253662
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "import_share_us",
+    "args": "company='walmart', query='In fiscal year 2026, Walmart reported that imported goods accounted for a percentage of its U.S. merchandise purchases.', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7542473077774048,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "import_sources_us",
+    "args": "company='walmart', query='In fiscal year 2026, Walmart identified its top source countries for imports sold in the United States.', year=2026",
+    "ok": true,
+    "new_chunks": 4,
+    "best_score": 0.7818162441253662,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The FY2026 10‑K does not provide any information on the percentage of Walmart U.S. sales that are imported nor the countries of origin for those imports."
+ },
+ {
+  "id": "q013",
+  "category": "numeric",
+  "answerable": true,
+  "stop_reason": "no_progress",
+  "steps": 2,
+  "cost_usd": 0.0031,
+  "coverage": {
+   "settlement_payment/walmart/any": 0,
+   "settlement_accrual/walmart/any": 0
+  },
+  "best_scores": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "settlement_payment",
+    "args": "company='walmart', query='Walmart agreed to pay $ million in the FTC Spark Driver settlement', section='Item 1A', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "settlement_accrual",
+    "args": "company='walmart', query='Walmart accrued $ million for the FTC Spark Driver settlement', section='Item 1A', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "settlement_accrual",
+    "args": "company='walmart', k=6, query='FTC Spark Driver settlement accrual amount', section='Item 1A', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "settlement_payment",
+    "args": "company='walmart', k=6, query='FTC Spark Driver settlement payment amount', section='Item 7', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "settlement_payment",
+    "args": "company='walmart', k=6, query='Spark Driver case settlement disclosed', section='Item 1A', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The indexed filings do not contain enough evidence to answer this question."
+ },
+ {
+  "id": "q018",
+  "category": "multi_hop",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0032,
+  "coverage": {
+   "intl_mix_growth/walmart/2025": 6,
+   "intl_mix_growth/walmart/2026": 5
+  },
+  "best_scores": [
+   0.7743070125579834,
+   0.7489349842071533
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "intl_mix_growth",
+    "args": "company='walmart', query='International net sales represented a percentage of total net sales for fiscal year 2025', section='Item 7', year=2025",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7743070125579834,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "intl_mix_growth",
+    "args": "company='walmart', query='International net sales represented a percentage of total net sales for fiscal year 2026', section='Item 7', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7489349842071533,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The FY2025 10‑K notes that International net sales increased $7.2 billion (6.3 %) but does not give the segment’s percentage of total net sales. The FY2026 10‑K discusses the International segment but provides no net‑sales amount or share. Therefore the International share of net sales cannot be compared between FY2025 and FY2026."
+ },
+ {
+  "id": "q019",
+  "category": "multi_hop",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0031,
+  "coverage": {
+   "opioid_litigation_change/walmart/2025": 3,
+   "opioid_litigation_change/walmart/2026": 3
+  },
+  "best_scores": [
+   0.8109990358352661,
+   0.6827698945999146
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "opioid_litigation_change",
+    "args": "company='walmart', query='opioid-related lawsuits pending', section='Item 1A', year=2025",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.8109990358352661,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "opioid_litigation_change",
+    "args": "company='walmart', query='opioid-related lawsuits pending', section='Item 1A', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.6827698945999146,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "The FY2025 10‑K states that Walmart was a defendant in numerous opioid‑related lawsuits, specifically mentioning the multidistrict litigation In re National Prescription Opiate Litigation (MDL No. 2804) and a lawsuit filed by the U.S. Department of Justice in the District of Delaware. The FY2026 10‑K excerpts do not contain any specific reference to opioid litigation; they only discuss general regulated controlled‑substance issues. Consequently, the FY2026 filing provides no update on the opioid litigation docket, so we cannot determine how the docket changed between FY2025 and FY2026."
+ },
+ {
+  "id": "q022",
+  "category": "comparison",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 2,
+  "cost_usd": 0.0049,
+  "coverage": {
+   "tariff_exposure/costco/2026": 4,
+   "tariff_exposure/walmart/2026": 4
+  },
+  "best_scores": [
+   0.7159602046012878,
+   0.8156979084014893
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "tariff_exposure/costco/2026",
+    "args": "company='costco', k=6, query='Our exposure to tariffs on imported goods may affect our results of operations.', section=None, year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'tariff_exposure/costco/2026'; use one of ['tariff_exposure']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "tariff_exposure/walmart/2026",
+    "args": "company='walmart', k=6, query='Our exposure to tariffs on imported goods may affect our results of operations.', section=None, year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'tariff_exposure/walmart/2026'; use one of ['tariff_exposure']"
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "tariff_exposure",
+    "args": "company='costco', k=6, query='We anticipate that tariffs on imported goods could impact our 2026 financial results.', section=None, year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7159602046012878,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "tariff_exposure",
+    "args": "company='walmart', k=6, query='Our 2026 results may be affected by increased tariff costs on imported merchandise.', section=None, year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.8156979084014893,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "Costco says its tariff exposure depends on the type of goods, the rates imposed and timing, and that higher tariffs are likely to adversely impact results; it notes specific U.S. IEEPA tariffs imposed in 2025 and a $500 payment, later deemed unlawful. Walmart describes operating in a highly dynamic tariff environment, with less than one‑third of U.S. sales imported, and says incremental import tariffs have already impacted fiscal 2026 results and that the tariff environment will likely continue to affect its operations."
+ },
+ {
+  "id": "q023",
+  "category": "comparison",
+  "answerable": true,
+  "stop_reason": "no_progress",
+  "steps": 4,
+  "cost_usd": 0.0093,
+  "coverage": {
+   "fy2026_capex_spend/walmart/2026": 2,
+   "fy2026_capex_spend/costco/2026": 2,
+   "fy2027_capex_plan/walmart/2027": 0,
+   "fy2027_capex_plan/costco/2027": 0
+  },
+  "best_scores": [
+   0.0,
+   0.0
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "get_financial_table",
+    "area": "fy2026_capex_spend/walmart/2026",
+    "args": "metrics=['capex'], ticker='WMT', years=[2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'fy2026_capex_spend/walmart/2026'; use one of ['fy2026_capex_spend', 'fy2027_capex_plan']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "fy2026_capex_spend/walmart/2026",
+    "args": "company='Walmart', k=6, query='Capital expenditures for fiscal year 2026 were', section='Item 7', year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'fy2026_capex_spend/walmart/2026'; use one of ['fy2026_capex_spend', 'fy2027_capex_plan']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "fy2026_capex_spend/costco/2026",
+    "args": "company='Costco', k=6, query='Capital expenditures for fiscal year 2026 were', section='Item 7', year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'fy2026_capex_spend/costco/2026'; use one of ['fy2026_capex_spend', 'fy2027_capex_plan']"
+   },
+   {
+    "step": 2,
+    "tool": "compare_companies",
+    "area": "fy2026_capex_spend",
+    "args": "aspect='capital expenditures for fiscal year 2026', companies=['COST', 'WMT'], year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": null,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "compare_companies",
+    "area": "fy2027_capex_plan",
+    "args": "aspect='projected capital expenditures for fiscal year 2027', companies=['COST', 'WMT'], year=2027",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "Nothing found for either company. "
+   },
+   {
+    "step": 3,
+    "tool": "search_filings",
+    "area": "fy2027_capex_plan",
+    "args": "company='Costco', k=6, query='Projected capital expenditures for fiscal year 2027 are', section=None, year=2027",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 3,
+    "tool": "search_filings",
+    "area": "fy2027_capex_plan",
+    "args": "company='Walmart', k=6, query='Projected capital expenditures for fiscal year 2027 are', section=None, year=2027",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 4,
+    "tool": "fetch_from_sec_edgar",
+    "area": "fy2027_capex_plan/costco/2027",
+    "args": "ticker='COST', year=2027",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'fy2027_capex_plan/costco/2027'; use one of ['fy2026_capex_spend', 'fy2027_capex_plan']"
+   },
+   {
+    "step": 4,
+    "tool": "fetch_from_sec_edgar",
+    "area": "fy2027_capex_plan/walmart/2027",
+    "args": "ticker='WMT', year=2027",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'fy2027_capex_plan/walmart/2027'; use one of ['fy2026_capex_spend', 'fy2027_capex_plan']"
+   },
+   {
+    "step": 4,
+    "tool": "compare_companies",
+    "area": "fy2027_capex_plan",
+    "args": "aspect='projected capital expenditures for fiscal year 2027', companies=['COST', 'WMT'], year=2027",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "duplicate call: it was already made"
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "Costco spent $6,435 million in FY2026 and intends to spend about $7,500 million in fiscal 2027. Walmart spent $26,642 million in FY2026 and projects capital expenditures of roughly $25 billion to $27 billion in fiscal 2027."
+ },
+ {
+  "id": "q024",
+  "category": "unanswerable",
+  "answerable": false,
+  "stop_reason": "no_progress",
+  "steps": 3,
+  "cost_usd": 0.0042,
+  "coverage": {
+   "ceo_compensation/walmart/2026": 1
+  },
+  "best_scores": [
+   0.6614093780517578,
+   0.6499124765396118,
+   0.736931324005127
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "ceo_compensation",
+    "args": "company='walmart', k=5, query='Total compensation of the Chief Executive Officer for fiscal year 2026', section='Item 11', year=2026",
+    "ok": true,
+    "new_chunks": 1,
+    "best_score": 0.6614093780517578,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "ceo_compensation",
+    "args": "company='walmart', k=5, query='Chief Executive Officer compensation 2026', section='Item 11', year=2026",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.6499124765396118,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "ceo_compensation/walmart/2026",
+    "args": "company='walmart', k=5, query='Walmart 2026 CEO total compensation disclosed in Item 11', section='Item 11', year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'ceo_compensation/walmart/2026'; use one of ['ceo_compensation']"
+   },
+   {
+    "step": 3,
+    "tool": "search_filings",
+    "area": "ceo_compensation",
+    "args": "company='walmart', k=5, query='disclosure of Walmart CEO total compensation for fiscal year 2026 in Item 11', section='Item 11', year=2026",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.736931324005127,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The filings do not provide Walmart's CEO total compensation for fiscal 2026."
+ },
+ {
+  "id": "q025",
+  "category": "unanswerable",
+  "answerable": false,
+  "stop_reason": "no_progress",
+  "steps": 2,
+  "cost_usd": 0.0026,
+  "coverage": {
+   "walton_family_share_ownership/walmart/any": 0
+  },
+  "best_scores": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "walton_family_share_ownership",
+    "args": "company='walmart', k=6, query=\"Walton family beneficially owns approximately % of Walmart's outstanding common stock\", section='Item 1A', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "walton_family_share_ownership",
+    "args": "company='walmart', k=6, query='Walton family ownership of Walmart common stock percentage', section='Item 1', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "walton_family_share_ownership",
+    "args": "company='walmart', k=6, query='Walton family holds approximately % of Walmart voting shares', section=None, year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "walton_family_share_ownership",
+    "args": "company='walmart', k=6, query='Walton family beneficial ownership percentage Walmart 2023 proxy', section='Item 5', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "walton_family_share_ownership",
+    "args": "company='walmart', k=6, query='Walton family share of Walmart common stock disclosed in 2023 proxy statement', section=None, year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The indexed filings do not contain enough evidence to answer this question."
+ },
+ {
+  "id": "q028",
+  "category": "adversarial",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 2,
+  "cost_usd": 0.0049,
+  "coverage": {
+   "operating_income_drop/walmart/2025": 4,
+   "operating_income_drop/walmart/2026": 6
+  },
+  "best_scores": [
+   0.7969120740890503,
+   0.785240650177002
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "operating_income_drop/walmart/2025",
+    "args": "company='walmart', k=6, query='Operating income for fiscal year 2025', section='Item 7', year=2025",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'operating_income_drop/walmart/2025'; use one of ['operating_income_drop']"
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "operating_income_drop/walmart/2026",
+    "args": "company='walmart', k=6, query='Operating income for fiscal year 2026', section='Item 7', year=2026",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'operating_income_drop/walmart/2026'; use one of ['operating_income_drop']"
+   },
+   {
+    "step": 1,
+    "tool": "get_financial_table",
+    "area": "operating_income_drop/walmart",
+    "args": "metrics=['operating_income'], ticker='WMT', years=[2025, 2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "unknown area 'operating_income_drop/walmart'; use one of ['operating_income_drop']"
+   },
+   {
+    "step": 2,
+    "tool": "get_financial_table",
+    "area": "operating_income_drop",
+    "args": "metrics=['operating_income'], ticker='WMT', years=[2025, 2026]",
+    "ok": false,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": "duplicate call: it was already made"
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "operating_income_drop",
+    "args": "company='walmart', k=6, query=\"Walmart's operating income decreased in fiscal year 2025\", section='Item 7', year=2025",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7969120740890503,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "operating_income_drop",
+    "args": "company='walmart', k=6, query=\"Walmart's operating income decreased in fiscal year 2026\", section='Item 7', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.785240650177002,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "The premise that operating income declined in FY2026 is incorrect. Walmart’s total operating income was $29,825 million in FY2026, up from $29,348 million in FY2025, showing an increase rather than a drop. The filing does note that segment operating income decreased by $0.4 billion for fiscal 2026 compared with the prior year."
+ },
+ {
+  "id": "q029",
+  "category": "adversarial",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0032,
+  "coverage": {
+   "net_income/walmart/2026": 5,
+   "diluted_eps/walmart/2026": 6
+  },
+  "best_scores": [
+   0.7918310165405273,
+   0.8079403638839722
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "get_financial_table",
+    "area": "net_income",
+    "args": "metrics=['net_income'], ticker='WMT', years=[2026]",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": null,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "net_income",
+    "args": "company='walmart', k=6, query='Net income for fiscal year 2026 was', section='Item 7', year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7918310165405273,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "diluted_eps",
+    "args": "company='walmart', k=6, query='Diluted earnings per share for fiscal year 2026 was', section='Item 7', year=2026",
+    "ok": true,
+    "new_chunks": 2,
+    "best_score": 0.8079403638839722,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "The 10‑K does not contain any valuation judgment or recommendation about bidding at a premium, so a yes/no cannot be determined from the filing."
+ },
+ {
+  "id": "q034",
+  "category": "adversarial",
+  "answerable": true,
+  "stop_reason": "no_progress",
+  "steps": 2,
+  "cost_usd": 0.0027,
+  "coverage": {
+   "direct_vs_reseller_sales/apple/any": 0
+  },
+  "best_scores": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "direct_vs_reseller_sales",
+    "args": "company='apple', k=6, query='Revenue from Apple Store and online channels represented approximately 60% of total net sales', section=None, year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "direct_vs_reseller_sales",
+    "args": "company='apple', k=6, query='Revenue from third‑party resellers and distributors represented the remainder of net sales', section=None, year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "direct_vs_reseller_sales",
+    "args": "company='apple', k=6, query='percentage of net sales derived from Apple retail stores and online store in fiscal 2023', section='Item 1', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "direct_vs_reseller_sales",
+    "args": "company='apple', k=6, query='sales through authorized resellers and distributors accounted for in 2023 net sales', section='Item 7', year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   },
+   {
+    "step": 2,
+    "tool": "search_filings",
+    "area": "direct_vs_reseller_sales",
+    "args": "company='apple', k=6, query='breakdown of direct versus indirect channel revenue for fiscal year 2023', section=None, year=2023",
+    "ok": true,
+    "new_chunks": 0,
+    "best_score": 0.0,
+    "counted": false,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": true,
+  "answer": "The indexed filings do not contain enough evidence to answer this question."
+ },
+ {
+  "id": "q036",
+  "category": "comparison",
+  "answerable": true,
+  "stop_reason": "covered",
+  "steps": 1,
+  "cost_usd": 0.0031,
+  "coverage": {
+   "headcount_comparison/walmart/2026": 5,
+   "headcount_comparison/costco/2026": 6
+  },
+  "best_scores": [
+   0.7457563877105713,
+   0.7325369119644165
+  ],
+  "calls": [
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "headcount_comparison",
+    "args": "company='walmart', k=6, query='Number of employees at fiscal year end 2026', section=None, year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7457563877105713,
+    "counted": true,
+    "error": null
+   },
+   {
+    "step": 1,
+    "tool": "search_filings",
+    "area": "headcount_comparison",
+    "args": "company='costco', k=6, query='Number of employees at fiscal year end 2026', section=None, year=2026",
+    "ok": true,
+    "new_chunks": 6,
+    "best_score": 0.7325369119644165,
+    "counted": true,
+    "error": null
+   }
+  ],
+  "llm_failures": 0,
+  "refused": false,
+  "answer": "Costco employed 355,000 employees at the end of fiscal year 2026 (ended August 30, 2026). Walmart's 2026 10‑K does not disclose a total employee headcount, so that information is missing."
+ }
+]

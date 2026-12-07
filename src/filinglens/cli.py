@@ -1,5 +1,6 @@
 """Command line interface: `filinglens ingest <folder>`."""
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -373,6 +374,96 @@ def eval_answers(
     (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")
     typer.echo(answers_markdown(document))
+
+
+@app.command("agent-run")
+def agent_run(
+    report: Annotated[str, typer.Option(help="Ticker: write a due diligence report")] = "",
+    ask: Annotated[str, typer.Option(help="A question for the agent")] = "",
+    companies: Annotated[str, typer.Option(help="Companies of the question, comma-separated")] = "",
+    subset: Annotated[int, typer.Option(help="Run N stratified dev questions (COSTS MONEY)")] = 0,
+    max_cost: Annotated[float, typer.Option(help="Cost cap of one run in USD")] = 0.0,
+    out: Annotated[Path, typer.Option(help="JSON file for the subset run")] = Path(
+        "evals/agent/agent_inspection.json"
+    ),
+) -> None:
+    """Run the agent: a report, one question, or a stratified subset of dev questions. COSTS MONEY.
+
+    Every run is capped by --max-cost (default MAX_COST_USD) and by the step, time and
+    no-progress limits of agent/stop.py. A subset run prints how each run stopped."""
+    from filinglens.agent.graph import AgentDeps, run_agent
+    from filinglens.agent.runner import (
+        distribution,
+        dump,
+        limits_from_settings,
+        stratified_subset,
+        summary_row,
+    )
+    from filinglens.api.deps import Deps
+    from filinglens.core.llm import LiteLLMClient
+    from filinglens.evals.dataset import load_dataset
+
+    settings = _settings()
+    deps = Deps(settings)
+    manifest = deps.manifest()
+    if manifest is None:
+        typer.echo("No index yet. Run `filinglens ingest data/raw`.", err=True)
+        raise typer.Exit(code=2)
+    limits = limits_from_settings(settings)
+    if max_cost:
+        limits = replace(limits, max_cost_usd=max_cost)
+
+    def agent_deps() -> AgentDeps:
+        llm = LiteLLMClient.from_settings(settings, max_cost_usd=limits.max_cost_usd)
+        llm.fallback_model = ""  # a run is never mixed across generators
+        toolbox = deps.toolbox(manifest)
+        from filinglens.agent.tools import build_tools
+
+        return AgentDeps(
+            llm,
+            build_tools(toolbox),
+            limits,
+            facts_of=lambda company: deps.facts_for(manifest, company),
+            years_of=lambda company: [y for y, _ in deps.periods_of(manifest, company)],
+        )
+
+    if report:
+        from filinglens.ingestion.pipeline import company_for
+
+        result = run_agent(agent_deps(), "report", [company_for(report)])
+        typer.echo(result.result.model_dump_json(indent=1))
+        typer.echo(
+            f"stopped: {result.stop_reason} after {result.steps} steps, "
+            f"${result.cost_usd:.4f}, coverage {result.coverage}"
+        )
+        typer.echo(f"best cosines {result.best_scores}, llm failures {result.llm_failures}")
+        for entry in result.log:
+            typer.echo(f"log: {entry}")
+    elif ask:
+        names = [c.strip() for c in companies.split(",") if c.strip()] or sorted(manifest.companies)
+        result = run_agent(agent_deps(), "question", names, ask)
+        typer.echo(result.result.model_dump_json(indent=1))
+        typer.echo(
+            f"stopped: {result.stop_reason} after {result.steps} steps, ${result.cost_usd:.4f}"
+        )
+    elif subset:
+        records = [r for r in load_dataset(Path("evals/datasets/qa_v1.jsonl")) if r.split == "dev"]
+        rows = []
+        for record in stratified_subset(records, subset):
+            result = run_agent(
+                agent_deps(), "question", sorted({c for c in record.companies}), record.question
+            )
+            rows.append(summary_row(record, result))
+            typer.echo(
+                f"{record.id} ({record.category}) {result.stop_reason} steps={result.steps} "
+                f"${result.cost_usd:.4f}"
+            )
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(dump(rows), encoding="utf-8")
+        typer.echo(distribution(rows))
+    else:
+        typer.echo("Give --report TICKER, --ask QUESTION or --subset N.", err=True)
+        raise typer.Exit(code=2)
 
 
 @app.command("load-facts")

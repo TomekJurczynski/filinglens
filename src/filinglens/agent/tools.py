@@ -50,6 +50,9 @@ class ToolChunk(BaseModel):
     fiscal_year: int
     period_end: str | None
     section: str | None
+    doc_id: str
+    paragraph: int | None = None
+    page: int | None = None
     text: str
     score: float
 
@@ -95,6 +98,9 @@ def to_tool_chunk(hit: ScoredChunk) -> ToolChunk:
         fiscal_year=c.year,
         period_end=c.period_end.isoformat() if c.period_end else None,
         section=c.section,
+        doc_id=c.doc_id,
+        paragraph=c.paragraph,
+        page=c.page,
         text=c.text[:MAX_CHUNK_CHARS],
         score=round(hit.score, 4),
     )
@@ -210,6 +216,17 @@ class SearchFilings(Tool):
             section=args.section,
             year=args.year,
         )
+        note = ""
+        if not retrieval.chunks and args.section:
+            # a guessed section name often matches nothing: look in every section instead
+            retrieval = self.box.retriever.retrieve(
+                args.query,
+                company=company,
+                k=min(args.k, MAX_CHUNKS),
+                mode=self.box.search_mode,  # type: ignore[arg-type]
+                year=args.year,
+            )
+            note = f"Nothing in section '{args.section}'; searched all sections instead."
         chunks = [to_tool_chunk(h) for h in retrieval.chunks[:MAX_CHUNKS]]
         if not chunks:
             return ToolResult(
@@ -217,7 +234,9 @@ class SearchFilings(Tool):
                 tool=self.name,
                 best_vector_score=retrieval.best_vector_score,
                 companies=[company],
-                note="No passage found. Try other words, drop the section or year filter.",
+                note=(note + " " if note else "")
+                + "No passage found. Try other words, or drop the year filter (a fiscal year "
+                "that is not indexed finds nothing).",
             )
         return ToolResult(
             ok=True,
@@ -225,6 +244,7 @@ class SearchFilings(Tool):
             chunks=chunks,
             best_vector_score=retrieval.best_vector_score,
             companies=[company],
+            note=note,
         )
 
 

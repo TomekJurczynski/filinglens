@@ -1,0 +1,110 @@
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 2789.92it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+{
+ "company": "apple",
+ "executive_summary": "Apple faces high regulatory and legal risk due to ongoing investigations related to data privacy, AI liability, and App Store commission limits. These risks could materially affect its business, reputation, and financial condition. The company’s internal financial reporting controls are considered effective, reflecting strong governance and low risk of material misstatement. Apple’s integrated hardware‑software ecosystem supports growth in high‑margin services and deepens customer lock‑in. Continued investment in artificial intelligence and cloud services further strengthens its position in the services market.",
+ "risks": [
+  {
+   "title": "Regulatory investigations and legal liabilities",
+   "severity": "High",
+   "explanation": "Apple is exposed to ongoing regulatory scrutiny and government investigations that could lead to legal actions, penalties, and litigation. Risks stem from data‑privacy obligations, AI‑related liability, and a court order limiting App Store commissions, all of which could materially affect its business, reputation, financial condition, and stock price.",
+   "citations": [
+    {
+     "chunk_id": "57327dd0893aa563",
+     "source_label": "aapl_10-K_2026, Item 1A, para 92",
+     "quote": "The technology industry, including, in some instances, the Company, is subject to intense media, political and regulatory scrutiny, which exposes the Company to increasing regulation, government investigations, legal actions and penalties."
+    },
+    {
+     "chunk_id": "4b1feb6ad06a2ff9",
+     "source_label": "aapl_10-K_2025, Item 1A, para 79",
+     "quote": "regulatory scrutiny, which exposes the Company to increasing regulation, government investigations, legal actions and penalties."
+    }
+   ]
+  },
+  {
+   "title": "Effective internal control over financial reporting",
+   "severity": "Low",
+   "explanation": "Apple’s independent auditor has expressed an unqualified opinion that the company’s internal control over financial reporting was effective in all material respects for FY2025 (as of September 27, 2025) and FY2026 (as of September 26, 2026) under the COSO framework, indicating strong governance and low risk of material misstatement.",
+   "citations": [
+    {
+     "chunk_id": "f655ce861cfc7bf0",
+     "source_label": "aapl_10-K_2025, Item 8, para 212",
+     "quote": "In our opinion, Apple Inc. (the “Company”) maintained, in all material respects, effective internal control over financial reporting as of September 27, 2025, based on the COSO criteria."
+    },
+    {
+     "chunk_id": "c03aab2c54d91ed9",
+     "source_label": "aapl_10-K_2026, Item 8, para 227",
+     "quote": "In our opinion, Apple Inc. (the “Company”) maintained, in all material respects, effective internal control over financial reporting as of September 26, 2026, based on the COSO criteria."
+    }
+   ]
+  }
+ ],
+ "growth_opportunities": [
+  {
+   "title": "Integrated hardware‑software ecosystem drives services growth",
+   "severity": "Medium",
+   "explanation": "Apple designs and develops nearly the entire solution for its products—including hardware, operating system, software applications and related services—creating a tightly integrated ecosystem. This model enables cross‑selling of high‑margin services and accessories, offering a growth opportunity to expand services revenue and deepen customer lock‑in.",
+   "citations": [
+    {
+     "chunk_id": "e66293b5f1308bd0",
+     "source_label": "aapl_10-K_2025, Item 1, para 32",
+     "quote": "The Company designs and develops nearly the entire solution for its products, including the hardware, operating system, numerous software applications and related services. Principal competitive factors important to the Company include price, product and service features (including security features"
+    }
+   ]
+  },
+  {
+   "title": "AI and Cloud Services Investment Driving Growth",
+   "severity": "Medium",
+   "explanation": "Apple has made significant investments in building artificial intelligence features and related infrastructure across its products and services, and is expanding its cloud services to provide broader access to Apple Intelligence and Siri AI features. These initiatives support the 15.1% revenue increase to 478,834 USD millions in FY2026 and position the company for continued growth in high‑margin services.",
+   "citations": [
+    {
+     "chunk_id": "9984873a256d7a8d",
+     "source_label": "aapl_10-K_2026, Item 1A, para 22",
+     "quote": "significant investments in building artificial intelligence features and related infrastructure across its products and services. Failure to successfully develop, deploy or differentiate artificial intelligence capabilities, or to do so as quickly or cost-effectively as competitors, could result in "
+    },
+    {
+     "chunk_id": "afd6413673ccb39a",
+     "source_label": "aapl_10-K_2026, Item 1, para 18",
+     "quote": "The Company’s cloud services store and keep customers’ content up-to-date and available across multiple Apple devices and Windows personal computers, and will provide expanded access to Apple Intelligence™ and Siri® AI features."
+    }
+   ]
+  }
+ ],
+ "dropped_findings": 4,
+ "periods": [
+  {
+   "company": "apple",
+   "fiscal_year": 2026,
+   "period_end": "2026-09-26"
+  },
+  {
+   "company": "apple",
+   "fiscal_year": 2025,
+   "period_end": "2025-09-27"
+  }
+ ],
+ "model": "groq/openai/gpt-oss-120b",
+ "prompt_version": "agent:report_v1"
+}
+stopped: covered after 7 steps, $0.0311, coverage {'business_model/apple/any': 6, 'financial_performance/apple/any': 14, 'liquidity_debt/apple/any': 6, 'regulatory_legal/apple/any': 6, 'competition_market/apple/any': 4, 'concentration/apple/any': 6, 'governance_controls/apple/any': 6, 'growth_opportunities/apple/any': 5}
+best cosines [0.6951961517333984, 0.7321677207946777, 0.7080926895141602, 0.7885711193084717, 0.0, 0.0, 0.7131104469299316, 0.7604636549949646, 0.8085765838623047, 0.8235266208648682, 0.842605471611023, 0.7729448080062866], llm failures 0
+log: step=1 tool='search_filings' area='business_model' args="company='apple', k=6, query='principal products and services', section=None, year=None" ok=True new_chunks=6 best_score=0.6951961517333984 counted=True error=None note=''
+log: step=1 tool='search_filings' area='competition_market' args="company='apple', k=6, query='competition', section=None, year=None" ok=True new_chunks=6 best_score=0.7321677207946777 counted=True error=None note=''
+log: step=1 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2023, 2024]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=2 tool='search_filings' area='concentration' args='company=\'apple\', k=6, query="Apple\'s concentration of revenue among its top customers and product lines", section=None, year=None' ok=True new_chunks=6 best_score=0.7080926895141602 counted=True error=None note=''
+log: step=2 tool='search_filings' area='governance_controls' args='company=\'apple\', k=6, query="Description of Apple\'s corporate governance and internal control mechanisms", section=None, year=None' ok=True new_chunks=6 best_score=0.7885711193084717 counted=True error=None note=''
+log: step=2 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2022, 2025]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=3 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt'], ticker='AAPL', years=[2023]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=3 tool='search_filings' area='growth_opportunities' args='company=\'apple\', k=6, query="Apple\'s discussion of new market opportunities and strategic initiatives for health services and AI in the 2023 filing", section=None, year=2023' ok=True new_chunks=0 best_score=0.0 counted=False error=None note='No passage found. Try other words, or drop the year filter (a fiscal year that is not indexed finds nothing).'
+log: step=3 tool='search_filings' area='regulatory_legal' args='company=\'apple\', k=6, query="Apple\'s legal proceedings and regulatory risks disclosed in the 2023 10-K", section=None, year=2023' ok=True new_chunks=0 best_score=0.0 counted=False error=None note='No passage found. Try other words, or drop the year filter (a fiscal year that is not indexed finds nothing).'
+log: step=4 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2022, 2023]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=4 tool='search_filings' area='growth_opportunities' args='company=\'apple\', k=6, query="Apple\'s discussion of strategic initiatives and market opportunities in health services and artificial intelligence", section=None, year=None' ok=True new_chunks=5 best_score=0.7131104469299316 counted=True error=None note=''
+log: step=4 tool='search_filings' area='regulatory_legal' args='company=\'apple\', k=6, query="Apple\'s disclosure of legal proceedings, regulatory risks, and compliance matters", section=None, year=None' ok=True new_chunks=6 best_score=0.7604636549949646 counted=True error=None note=''
+log: step=5 tool='fetch_from_sec_edgar' area='financial_performance' args="ticker='AAPL', year=2024" ok=False new_chunks=0 best_score=None counted=False error='Fetching from SEC EDGAR is not available in this run.' note=''
+log: step=5 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2024]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=5 tool='search_filings' area='liquidity_debt' args='company=\'apple\', k=6, query="Apple\'s discussion of cash balances, liquidity, and debt obligations in its 10-K filing"' ok=True new_chunks=3 best_score=0.8085765838623047 counted=True error=None note=''
+log: step=6 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2020]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=6 tool='get_financial_table' area='financial_performance' args="metrics=['revenue', 'operating_income', 'net_income', 'cash', 'long_term_debt', 'capex'], ticker='AAPL', years=[2021]" ok=True new_chunks=0 best_score=None counted=False error=None note=''
+log: step=7 tool='search_filings' area='financial_performance' args='company=\'apple\', k=6, query="Apple\'s 10-K discussion of revenue growth, operating income, and net income for fiscal years 2022 and 2023", section=None, year=None' ok=True new_chunks=4 best_score=0.8235266208648682 counted=True error=None note=''
+log: step=7 tool='search_filings' area='financial_performance' args='company=\'apple\', k=6, query="Apple\'s 10-K disclosure of cash balances, cash flow from operations, and capital expenditures for recent fiscal years", section=None, year=None' ok=True new_chunks=2 best_score=0.842605471611023 counted=True error=None note=''
+log: step=7 tool='search_filings' area='financial_performance' args='company=\'apple\', k=6, query="Apple\'s 10-K statement on long-term debt and debt maturity schedule for the past three years", section=None, year=None' ok=True new_chunks=4 best_score=0.7729448080062866 counted=True error=None note=''
