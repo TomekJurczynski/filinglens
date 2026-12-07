@@ -640,3 +640,33 @@ re-index (`make reindex`) and recording the prefix in the index manifest (a late
 done here: the code is behind `--context-prefix` and `--table-headers` on `filinglens ingest`, both
 off by default, and the product index is unchanged). Answer quality with (b) has NOT been measured;
 a judge run (about 1.2 USD) needs the owner's approval.
+
+## Pre-registered: context prefix (b), relevance threshold and the answer run (decided 2026-12-07, before both)
+
+**Step 1, threshold (no LLM, no cost).** `MIN_RELEVANCE_SCORE` 0.63 was calibrated on embeddings
+without the prefix (gap between off-topic questions, 0.48-0.56, and on-topic ones, from 0.71). The
+prefix changes the cosine distribution. `scripts/relevance_distribution.py` computes the best
+vector cosine (per company, as the product retrieves, `hybrid_rerank`, k=6, maximum over the
+question's companies) for three groups, on the production index and on the (b) index:
+12 fixed off-topic questions (listed in the script, written before the measurement), the 79
+answerable dev questions and the 13 on-topic unanswerable dev questions of qa_v1. Rule:
+
+- 0.63 is kept if on the (b) index every off-topic question is below 0.63 and every answerable
+  dev question is at or above 0.63.
+- Otherwise, if a gap exists (maximum off-topic below the lowest answerable question), the
+  threshold for the (b) run is the midpoint of the gap rounded to 0.01, set for that run only and
+  recorded in its result (the reference run used 0.63; the gate hardly touches answerable
+  questions, so the comparison stays fair, and the count of answerable questions below each
+  threshold is reported).
+- If the groups overlap (an off-topic question is not below every answerable one), the judge is
+  NOT run: the problem is reported to the owner.
+
+**Step 2, answers.** Index of (b) separate from the production index (`data/experiments/chunk_b`),
+`eval-answers --split dev --facts --prompt qa_v4 --scoping company`, judge Sonnet, rubric v3,
+cached; judge cap 1.5 USD (if credit runs out: stop and report the saved count). Reference: rung 1
+(`2026-12-07_a13a6f8_answers_dev-qa-v4-company-scopes`). **(b) is accepted if all of:** paired
+correctness wins >= 1.5 x losses against rung 1; binary faithfulness not lower than rung 1 (85.1%)
+by more than 3 points; false-refusal rate and missed-refusal rate each not worse than rung 1
+(0.075 and 0.077) by more than 3 points. Otherwise the retrieval gain is recorded as not
+translating to answers (negative result) and (b) stays behind its flag. Differences of 1-2
+questions are noise.
