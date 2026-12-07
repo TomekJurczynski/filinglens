@@ -766,3 +766,65 @@ had all, and 19 of 33 had none. Retrieval is per company over all indexed years,
 the whole company, so for a question with 3-5 gold passages in two filings the six slots cannot
 hold them. The analysis only reports where the failures are; no experiment is proposed or run
 here.
+
+## Gold coverage of the generator's context against the evidence budget (2026-12-07)
+
+`scripts/budget_coverage.py`: no LLM, no judge, local models only. The 80 dev questions with the
+rung 1 setup (one group per company named in the question, any fiscal year, `hybrid_rerank`),
+evidence budget k = 6 (the current default, `TOP_K_FINAL`), 10 and 15 chunks PER COMPANY. The
+retriever reranks a pool of max(15, k) candidates, so k = 6 and k = 10 are prefixes of the k = 15
+ranking; the pool itself (15) is not changed. Coverage = share of a question's gold quotes found
+in the text of the chunks given to the generator (the test of the failure analysis; the saved
+rung 1 answers had no-gold-found for 23 of 67 answerable questions, a fresh retrieval 21, the rest
+is rerank/ordering detail). Production index, default settings otherwise.
+
+| group | n | k per company | mean coverage | all gold found | no gold found |
+|---|---|---|---|---|---|
+| all answerable | 67 | 6 | 0.530 | 25 | 21 |
+| all answerable | 67 | 10 | 0.603 | 29 | 17 |
+| all answerable | 67 | 15 | 0.637 | 32 | 15 |
+| multi_hop + comparison | 24 | 6 | 0.289 | 3 | 13 |
+| multi_hop + comparison | 24 | 10 | 0.416 | 5 | 10 |
+| multi_hop + comparison | 24 | 15 | 0.459 | 6 | 9 |
+| others | 43 | 6 | 0.665 | 22 | 8 |
+| others | 43 | 10 | 0.707 | 24 | 7 |
+| others | 43 | 15 | 0.736 | 26 | 6 |
+
+Per document (each gold document of each answerable question: mean share of its gold quotes found
+among the chunks of that document; and how many questions have at least one gold quote found in
+EVERY one of their gold documents):
+
+| group | k | (question, document) pairs | mean coverage | questions with every document hit |
+|---|---|---|---|---|
+| all answerable | 6 | 85 | 0.435 | 40 of 67 |
+| all answerable | 10 | 85 | 0.528 | 45 |
+| all answerable | 15 | 85 | 0.564 | 47 |
+| multi_hop + comparison | 6 | 42 | 0.248 | 7 of 24 |
+| multi_hop + comparison | 10 | 42 | 0.393 | 11 |
+| multi_hop + comparison | 15 | 42 | 0.435 | 12 |
+| others | 6 | 43 | 0.618 | 33 of 43 |
+| others | 10 | 43 | 0.661 | 34 |
+| others | 15 | 43 | 0.690 | 35 |
+
+Size of the context and what it costs (all 80 dev questions, mean; tokens estimated as characters
+/ 4; generator input at 0.33 USD per million tokens, a judge reading the same chunks at the Sonnet
+input price of 2.00 USD per million, one reading per judged answer):
+
+| k per company | chunks | characters | tokens | generator input USD / question | judge input USD / question |
+|---|---|---|---|---|---|
+| 6 | 6.6 | 5,183 | 1,296 | 0.00043 | 0.0026 |
+| 10 | 11.0 | 8,634 | 2,158 | 0.00071 | 0.0043 |
+| 15 | 16.5 | 12,936 | 3,234 | 0.00107 | 0.0065 |
+
+Against the measured rung 1 run (generator 0.0016 USD per question including the prompt, the
+facts block and the output) the generator side rises by about 0.0003 USD per question at k = 10 and
+0.0006 at k = 15 (about 0.02 and 0.05 USD for 80 questions); the judge side by about 0.0017 and
+0.0039 USD per question (0.14 and 0.31 USD for 80), because the judge reads every retrieved chunk.
+
+Reading. Going from 6 to 15 chunks per company raises the mean gold coverage of multi_hop +
+comparison from 0.29 to 0.46 and of the other categories from 0.67 to 0.74; the number of
+multi_hop + comparison questions with all gold in the context goes from 3 to 6 of 24, and 9 of 24
+still have none at k = 15. The gain flattens: most of it is between 6 and 10. What the numbers do
+not show: whether the added chunks change the answers (they were not generated or judged), and the
+context grows by 2.5 times at k = 15 with the same 15-candidate pool. The default budget is not
+changed.
