@@ -83,4 +83,5 @@ class CompareResponse(BaseModel):
     periods: list[Period] = Field(
         default_factory=list
     )  # filled by code, not by the model (ADR 0005)
+    dropped_findings: int = 0  # how many findings the guard removed
     meta: RunMeta

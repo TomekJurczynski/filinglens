@@ -81,6 +81,13 @@ class ApiClient:
         )
         return Answered(response.json(), float(response.headers.get("X-Cost-USD", "0") or 0))
 
+    def compare(self, tickers: list[str], aspect: str) -> Answered:
+        """Two companies on one aspect (one synthesis call)."""
+        response = self._send(
+            "POST", "/compare", json={"tickers": tickers, "aspect": aspect}, timeout=300
+        )
+        return Answered(response.json(), float(response.headers.get("X-Cost-USD", "0") or 0))
+
     def upload(
         self, content: bytes, filename: str, media_type: str, ticker: str, form: str, year: int
     ) -> str:

@@ -396,3 +396,15 @@ def test_evaluation_tab_asks_for_a_first_run_when_there_are_none(tmp_path: Path)
     at.session_state["results_dir"] = str(tmp_path)
     at.run()
     assert any("make eval" in i.value for i in at.info)
+
+
+def test_client_compare_posts_two_tickers_and_an_aspect() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/compare"
+        assert json.loads(request.content) == {"tickers": ["WMT", "COST"], "aspect": "sales"}
+        return httpx.Response(
+            200, json={"summary": "s", "per_company": {}}, headers={"X-Cost-USD": "0.002000"}
+        )
+
+    result = api(handler).compare(["WMT", "COST"], "sales")
+    assert result.cost_usd == 0.002 and result.body["summary"] == "s"

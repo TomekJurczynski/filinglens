@@ -17,12 +17,15 @@ from filinglens.api.errors import (
 )
 from filinglens.api.ingest import install_ingest_routes
 from filinglens.baseline.areas import select_areas
+from filinglens.baseline.compare import build_comparison
 from filinglens.baseline.report import build_report
 from filinglens.config import Settings, get_settings
 from filinglens.core.api_schemas import (
     AskRequest,
     AskResponse,
     CompanyInfo,
+    CompareRequest,
+    CompareResponse,
     ReportRequest,
     ReportResponse,
     RunMeta,
@@ -233,6 +236,55 @@ def create_app(deps: Deps) -> FastAPI:
         response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
         log.info("report", company=company, cost_usd=meta.cost_usd, dropped=built.dropped_findings)
         return ReportResponse(report=built, meta=meta)
+
+    @app.post("/compare")
+    async def compare(
+        body: CompareRequest, request: Request, response: Response
+    ) -> CompareResponse:
+        """Two companies on one aspect: per-company retrieval, one synthesis, the same guard."""
+        manifest = ready_manifest()
+        if len({t.lower() for t in body.tickers}) != len(body.tickers):
+            raise ApiError("validation_error", 422, "tickers: the two tickers must differ")
+        companies = [company_for_ticker(manifest, t) for t in body.tickers]
+        if not settings.llm_model:
+            raise ApiError("config_error", 500, "LLM_MODEL is not set. Add it to .env.")
+        # Read in this thread: the facts store is a SQLite connection bound to the thread that
+        # created it, and build_comparison runs in a worker thread.
+        facts = {company: deps.facts_for(manifest, company) for company in companies}
+        trace = start_trace("compare", request, companies=",".join(companies))
+        try:
+            result = await asyncio.wait_for(
+                run_in_threadpool(
+                    build_comparison,
+                    companies,
+                    body.aspect,
+                    retriever=deps.retriever(manifest),
+                    llm=deps.llm,
+                    mode=settings.retrieval_mode,
+                    k=settings.top_k_final,
+                    min_relevance=settings.min_relevance_score,
+                    facts_of=lambda company: facts[company],
+                    request_id=request.state.request_id,
+                    trace=trace,
+                ),
+                timeout=settings.request_timeout_s,
+            )
+        except TimeoutError:
+            finish_trace(trace, None, None, TimeoutError("timeout"))
+            raise ApiError("timeout", 504, "The request took too long.") from None
+        except Exception as error:
+            finish_trace(trace, None, None, error)
+            raise
+        meta = finish_trace(trace, response, result.meta, None) or result.meta
+        result = result.model_copy(update={"meta": meta})
+        response.headers["X-Cost-USD"] = f"{meta.cost_usd:.6f}"
+        log.info(
+            "compare",
+            companies=companies,
+            cost_usd=meta.cost_usd,
+            dropped=result.dropped_findings,
+        )
+        return result
 
     return app
 

@@ -4,6 +4,21 @@ Due diligence assistant over SEC 10-K filings. It produces risk and opportunity 
 
 Work in progress: see `docs/04-build-plan.md` for the build plan and `AGENTS.md` for the working rules.
 
+## API
+
+`make api` serves FastAPI on localhost; `make ui` serves the Streamlit client.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /ask` | One question about one company: `{"ticker", "question", "mode"}` |
+| `POST /report` | Baseline report of one company: `{"ticker", "use_agent": false}` |
+| `POST /compare` | Two companies on one aspect: `{"tickers": ["WMT", "COST"], "aspect": "geographic concentration of sales"}` |
+| `GET /companies`, `/chunks/{id}`, `/health`, `/ready` | Index and citation lookup |
+
+`/compare` searches each company separately (any fiscal year, relevance gate 0.63), makes one synthesis call, and checks every finding against that company's own evidence: a citation to the other company's chunk is dropped. A company with no relevant evidence gets no findings, and without any evidence no model call is made. The response has `per_company` findings, a `summary`, `periods` (filled by code from the cited chunks) and `dropped_findings`.
+
+Every answer carries `X-Cost-USD` and `X-Trace-Id` headers. Each request writes one JSON line to `<DATA_DIR>/traces/<date>.jsonl` (stages, latency, tokens, cost, chunk ids; no texts unless `TRACE_DEBUG`). An optional Langfuse exporter (`LANGFUSE_*` keys, off by default) sends the same traces over HTTPS; it is tested only against a mock, not against a real Langfuse instance.
+
 ## Development
 
 ```text
