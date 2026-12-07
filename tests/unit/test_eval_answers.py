@@ -371,3 +371,20 @@ def test_breakdown_counts_answerable_refusals_and_finds_premise_corrections() ->
     assert summary["by_cause"] == {"guard:no_citations": 1, "model": 2}
     assert summary["by_category"]["adversarial"] == {"model": 2}
     assert summary["premise_corrections"] == ["q74"]
+
+
+def test_correctness_is_also_reported_without_refusals_and_over_answerable_questions() -> None:
+    answered = AnswerResult("q1", "numeric", "external", True, outcome="correct_answer")
+    answered.correctness = 1.0
+    refused_wrongly = AnswerResult(
+        "q2", "numeric", "external", True, refused=True, outcome="wrong_refusal"
+    )
+    refused_wrongly.correctness = 0.0
+    refused_rightly = AnswerResult(
+        "q3", "unanswerable", "external", False, refused=True, outcome="correct_refusal"
+    )
+    refused_rightly.correctness = 1.0
+    summary = summarize([answered, refused_wrongly, refused_rightly])
+    assert summary["correctness"] == pytest.approx(2 / 3)  # everything, refusals included
+    assert summary["correctness_answered"] == 1.0  # only the question that was answered
+    assert summary["correctness_answerable"] == 0.5  # q1 and q2, the answerable ones

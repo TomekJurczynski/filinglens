@@ -396,6 +396,10 @@ def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "errors": len(results) - len(done),
         "faithfulness": _mean([r.faithfulness for r in done]),
         "correctness": _mean([r.correctness for r in done]),
+        # correctness is also reported without the refusals and over answerable questions only,
+        # so a system that refuses a lot cannot hide behind (or be blamed through) one number
+        "correctness_answered": _mean([r.correctness for r in done if not r.refused]),
+        "correctness_answerable": _mean([r.correctness for r in answerable]),
         "refusal_accuracy": _mean([float(r.outcome.startswith("correct")) for r in done]),
         "false_refusal_rate": _mean([float(r.refused) for r in answerable]),
         "missed_refusal_rate": _mean([float(not r.refused) for r in unanswerable]),
@@ -466,6 +470,8 @@ def answers_document(
 _COLUMNS = (
     "faithfulness",
     "correctness",
+    "correctness_answered",
+    "correctness_answerable",
     "refusal_accuracy",
     "false_refusal_rate",
     "missed_refusal_rate",
