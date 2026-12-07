@@ -311,3 +311,40 @@ baseline, 0 in A, 2 in B (q032, q059: partial answers); the judge's correctness 
 baseline column (0.954) because the judge is now stricter about claims beyond the evidence, but
 it rose against v2 (0.727 / 0.741) because evaluative phrases no longer count. Run B is the best
 of the three on correctness (+9 points over the baseline overall) and refusal accuracy.
+
+## Agent with verified answered verdicts, 32 dev questions (2026-12-07)
+
+Stop rule: `covered` = independent evidence (reports 2 per area, questions 1 per sub-question)
+AND the model's per-unit verdict "answered" with chunk ids that the code verified (exist, passed
+the relevance gate, right company and fiscal year; `facts` accepted when the facts block covers
+the unit's year) AND at least one reflect. The model's "done" flag was removed. Subset: all 16
+multi_hop and 8 comparison dev questions plus 8 simple ones (2 each of factual, numeric,
+unanswerable, adversarial): 32 questions, not 25. Judge v3, generator gpt-oss-120b, compared with
+run B re-scored with the same judge (`evals/agent/subset32_run*.json`).
+
+| | run 1 (verdicts) | run 2 (+ facts can answer a unit) | run B, same ids |
+|---|---|---|---|
+| correctness mean (n=31) | 0.516 | 0.403 | 0.516 |
+| per question vs B | 6 better, 17 same, 8 worse | 5 better, 17 same, 9 worse | |
+| faithful, no unsupported factual claim | 65% (n=26) | 48% (n=25) | 74% (n=27) |
+| refusals | 7 | 8 | 10 |
+| stop reasons | covered 10, no_progress 14, steps 8 | covered 8, no_progress 18, steps 6 | |
+| steps | 1 step: 6 questions; 12 steps: 8 | 1 step: 7; 12 steps: 6 | |
+| mean cost per question | 0.0187 USD | 0.0189 USD | about 0.008 |
+
+**The agent does not beat the baseline.** Its correctness is equal (run 1) or lower (run 2) at
+more than twice the cost, and its faithfulness is lower. The first 15-question inspection (about
+0.004 USD, "covered" in one step) was misleading in the other direction: the old stop rule
+stopped at once; the new one goes on.
+
+Why it does not stop: in run 2 the model returned 312 verdicts "not answered", 83 "answered"
+that the code accepted and 3 that it rejected (bad ids). So the verification is not what blocks;
+the model is strict, and the plan splits a question into many units (a revenue-and-operating-
+income question over two years becomes four units), each of which must be answered. 18 of 32
+runs ended in `no_progress`, i.e. the searches ran out of new chunks before every unit was
+answered.
+
+**Run-to-run noise** (10 questions, 3 runs each, same code): the judge's correctness changed for
+8 of 10 questions, the refusal flag for 3, the stop reason for 4. Differences of one or two
+questions between two runs on 32 questions are noise; only the aggregates above mean anything,
+and even they move by 0.1 between two runs of the same system.
