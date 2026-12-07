@@ -507,3 +507,35 @@ answers (23 against 25 matches; the gap is two answers, so small-sample noise is
 its errors go both ways (3 too lenient, 3 too strict). The rule "within about 5 points" is not met
 on faithfulness, so Haiku is not proposed for iteration; the default judge stays Sonnet. Same
 caveat as before: these 45 answers were used to tune the prompt.
+
+## Pre-registered: the two-step agent (rung 3), decided 2026-12-07 before any run
+
+This section replaces the acceptance rule of the ladder section above (which named rung 2 as the
+reference; rung 2 turned out no better than rung 1, see the ladder results). Written and committed
+before the first run of the agent.
+
+**Design (minimal, no loop).** Step 1: one LLM call splits the question into at most 4
+sub-questions, each tagged with a company and a fiscal year. Code validates the tags against the
+indexed documents (`core/scoping.py`); an unknown company drops the sub-question, a fiscal year
+that is not indexed for the company becomes "any year"; tags are never trusted. A company that the
+question names explicitly but no sub-question covers gets the original question as an extra
+sub-question. Step 2: code retrieves per sub-question (hybrid_rerank, k chunks per sub-question,
+scoped to its company and year), merges the evidence by chunk_id, and ONE synthesis call writes
+the answer with the existing prompt (`qa_v4`, facts block) and citation guard. If decomposition
+yields nothing valid (or the call fails), the question takes the rung 1 path. Recorded per
+question: sub-questions with the chunk ids each retrieved, number of LLM calls, tokens, cost.
+
+**Reference = rung 1** (per-company scopes, 0.700 correctness, 85.1% binary faithfulness on the
+80 dev questions), same 80 questions, same judge (Sonnet, rubric v3, cached). Rung 2 is reported
+too but is not the bar.
+
+- **Gate 1**: run only the dev questions of the categories multi_hop and comparison (24
+  questions). Go on to the full 80 only if paired correctness wins >= 1.5 x losses on those
+  (ties not counted).
+- **Full run (80 dev questions)**, all of: paired wins >= 1.5 x losses; binary faithfulness not
+  lower than rung 1 by more than 3 percentage points; generator cost per question (decomposition
+  plus synthesis) at most 3 x that of rung 1.
+- Otherwise ADR 0008 records the negative result: rung 1 is the product, the agent stays a
+  documented experiment. ADR 0008 is written whatever the outcome.
+- Budget: judge cap 1.5 USD per command; the full 80 is not run without the owner's go after gate 1.
+- Differences of 1-2 questions are noise (see the noise study above).
