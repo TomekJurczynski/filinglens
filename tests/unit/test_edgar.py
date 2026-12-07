@@ -196,3 +196,14 @@ def test_a_stale_cache_file_is_fetched_again(tmp_path: Path) -> None:
     clock[0] += 7 * 3600  # older than the six hours of submissions
     client.list_filings(320193)
     assert route.call_count == 2
+
+
+@respx.mock
+def test_a_filing_document_is_downloaded_once_and_then_read_from_disk(tmp_path: Path) -> None:
+    client = make(tmp_path)
+    respx.get(SUBMISSIONS).respond(json=load("submissions_aapl.json"))
+    newest = client.list_filings(320193)[0]
+    route = respx.get(newest.url).respond(text="<html>10-K body</html>")
+    assert client.get_filing_html(newest) == "<html>10-K body</html>"
+    assert client.get_filing_html(newest) == "<html>10-K body</html>"
+    assert route.call_count == 1 and "User-Agent" in route.calls[0].request.headers

@@ -158,7 +158,7 @@ class EdgarClient:
 
     # --- transport ----------------------------------------------------------------------
 
-    def _fetch(self, url: str) -> Any:
+    def _fetch(self, url: str, *, text: bool = False) -> Any:
         self._limiter.wait()  # every attempt, retries included, counts against the limit
         try:
             response = self._http.get(url, headers=self._headers)
@@ -173,12 +173,17 @@ class EdgarClient:
             raise EdgarUnavailableError(
                 f"SEC refused the request ({status}); check SEC_USER_AGENT and the URL"
             )
-        return response.json()
+        return response.text if text else response.json()
 
     def _get_json(self, url: str, max_age_s: float) -> Any:
-        path = self._cache_dir / f"{hashlib.sha256(url.encode()).hexdigest()[:24]}.json"
+        return self._cached(url, max_age_s, text=False)
+
+    def _cached(self, url: str, max_age_s: float, *, text: bool) -> Any:
+        suffix = ".html" if text else ".json"
+        path = self._cache_dir / f"{hashlib.sha256(url.encode()).hexdigest()[:24]}{suffix}"
         if path.exists() and self._now() - path.stat().st_mtime < max_age_s:
-            return json.loads(path.read_text(encoding="utf-8"))
+            content = path.read_text(encoding="utf-8")
+            return content if text else json.loads(content)
         retrying = Retrying(
             retry=retry_if_exception_type(_Transient),
             stop=stop_after_attempt(self._max_attempts),
@@ -186,14 +191,14 @@ class EdgarClient:
             reraise=False,
         )
         try:
-            data = retrying(self._fetch, url)
+            data = retrying(self._fetch, url, text=text)
         except RetryError as error:
             raise EdgarUnavailableError(
                 f"SEC did not answer after {self._max_attempts} attempts: {url}"
             ) from error
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(data), encoding="utf-8")
+        temporary.write_text(data if text else json.dumps(data), encoding="utf-8")
         os.replace(temporary, path)  # a reader never sees a half-written file
         return data
 
@@ -211,6 +216,12 @@ class EdgarClient:
         """Filings of `form` of one company, newest first (the `recent` part of submissions)."""
         data = self._get_json(SUBMISSIONS_URL.format(cik=cik), SUBMISSIONS_MAX_AGE_S)
         return parse_filings(cik, data, form)
+
+    def get_filing_html(self, filing: Filing) -> str:
+        """The primary document of a filing. A filed document never changes, so it is cached
+        for good."""
+        text: str = self._cached(filing.url, float("inf"), text=True)
+        return text
 
     def get_company_facts(self, cik: int) -> dict[str, Any]:
         """All XBRL facts of a company (about 4 MB, cached for a day)."""

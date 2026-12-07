@@ -261,3 +261,101 @@ def test_error_format_is_the_unified_one(settings: Settings) -> None:
     assert set(error) == {"code", "message", "request_id"}
     assert error["request_id"] == response.headers["X-Request-ID"]
     json.dumps(error)
+
+
+# --- POST /ingest/edgar ----------------------------------------------------------------------
+
+
+class FakeEdgar:
+    """Stands in for EdgarClient: one filing of MINI, fiscal year 2026."""
+
+    def __init__(self) -> None:
+        from datetime import date
+
+        from filinglens.ingestion.edgar import Filing
+
+        self.filing = Filing(
+            cik=1,
+            accession_number="0000000001-26-000001",
+            form="10-K",
+            filing_date=date(2026, 3, 1),
+            report_date=date(2026, 1, 31),
+            primary_document="mini.htm",
+            is_inline_xbrl=True,
+        )
+        self.downloads = 0
+
+    def resolve_cik(self, ticker: str) -> int:
+        return 1
+
+    def list_filings(self, cik: int, form: str = "10-K") -> list[object]:
+        return [self.filing]
+
+    def get_filing_html(self, filing: object) -> str:
+        self.downloads += 1
+        return HTML.decode("utf-8")
+
+
+def edgar_client(settings: Settings, edgar: FakeEdgar) -> TestClient:
+    deps = Deps(
+        settings,
+        embedder_factory=lambda: EMBEDDER,
+        llm_factory=lambda: FakeLLM([]),
+        reranker_factory=FakeReranker,
+        edgar_factory=lambda: edgar,  # type: ignore[arg-type,return-value]
+    )
+    return TestClient(create_app(deps), raise_server_exceptions=False)
+
+
+def test_a_10k_from_edgar_is_downloaded_indexed_and_not_downloaded_twice(
+    settings: Settings,
+) -> None:
+    edgar = FakeEdgar()
+    api = edgar_client(settings, edgar)
+    first = api.post("/ingest/edgar", json={"ticker": "MINI", "year": 2026})
+    assert first.status_code == 202
+    job = finished(api, first.json()["job_id"])
+    assert job["status"] == "done" and job["doc_id"] == "mini_10-K_2026" and job["chunks"]
+    second = finished(api, api.post("/ingest/edgar", json={"ticker": "MINI"}).json()["job_id"])
+    assert second["status"] == "done" and second["doc_id"] == "mini_10-K_2026"
+    assert edgar.downloads == 1  # the second request found the document in the manifest
+
+
+def test_edgar_ingest_of_a_year_with_no_filing_fails_with_a_clear_message(
+    settings: Settings,
+) -> None:
+    api = edgar_client(settings, FakeEdgar())
+    job = finished(
+        api, api.post("/ingest/edgar", json={"ticker": "MINI", "year": 1999}).json()["job_id"]
+    )
+    assert job["status"] == "failed" and "no 10-K of MINI for fiscal year 1999" in str(job["error"])
+
+
+def test_edgar_ingest_rejects_a_bad_ticker_and_form(settings: Settings) -> None:
+    api = edgar_client(settings, FakeEdgar())
+    assert api.post("/ingest/edgar", json={"ticker": "../x"}).status_code == 422
+    assert api.post("/ingest/edgar", json={"ticker": "MINI", "form": "10-Q"}).status_code == 422
+
+
+def test_the_agent_tool_indexes_a_filing_through_the_same_function(settings: Settings) -> None:
+    from filinglens.agent.tools import FetchFromSecEdgar
+
+    edgar = FakeEdgar()
+    deps = Deps(
+        settings,
+        embedder_factory=lambda: EMBEDDER,
+        llm_factory=lambda: FakeLLM([]),
+        reranker_factory=FakeReranker,
+        edgar_factory=lambda: edgar,  # type: ignore[arg-type,return-value]
+    )
+    create_app(deps)  # installs the router, which provides the ingester
+    assert deps.edgar_ingester is not None
+    manifest = new_manifest(
+        settings.embed_model,
+        settings.embed_model_revision,
+        settings.chunk_size,
+        settings.chunk_overlap,
+        settings.index_schema_version,
+    )
+    result = FetchFromSecEdgar(deps.toolbox(manifest))({"ticker": "MINI", "year": 2026})
+    assert result.ok and "indexed: mini_10-K_2026" in result.note
