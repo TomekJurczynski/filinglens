@@ -23,6 +23,11 @@ from typing import Any
 
 import structlog
 
+from filinglens.agent.two_step import (
+    PlannedRetriever,
+    TwoStepPlanner,
+    sub_question_records,
+)
 from filinglens.core.api_schemas import Mode
 from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
@@ -100,6 +105,9 @@ class RecordingLLM:
     def __init__(self, inner: LLMClient) -> None:
         self._inner = inner
         self.last_output: QAOutput | None = None
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
 
     def complete(self, messages: Sequence[Message], *, model: str | None = None) -> LLMResponse:
         return self._inner.complete(messages, model=model)
@@ -108,6 +116,9 @@ class RecordingLLM:
         self, messages: Sequence[Message], schema: type[T], *, model: str | None = None
     ) -> tuple[T, LLMResponse]:
         output, response = self._inner.complete_structured(messages, schema, model=model)
+        self.calls += 1
+        self.prompt_tokens += response.prompt_tokens
+        self.completion_tokens += response.completion_tokens
         self.last_output = output if isinstance(output, QAOutput) else self.last_output
         return output, response
 
@@ -143,6 +154,14 @@ class AnswerResult:
     generator_cost: float = 0.0
     judge_cost: float = 0.0
     error: str = ""
+    # the two-step agent only: the sub-questions with the chunk ids each retrieved, whether the
+    # rung 1 path was used instead, notes on tags the code dropped or repaired
+    sub_questions: list[dict[str, Any]] = field(default_factory=list)
+    decomposition_fallback: bool = False
+    decomposition_notes: list[str] = field(default_factory=list)
+    llm_calls: int = 0  # generator calls for this question (decomposition and synthesis)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
 
 def _facts_for(companies: Sequence[str], facts_of: Callable[[str], str] | None) -> str:
@@ -165,13 +184,20 @@ def answer_one(
     facts_of: Callable[[str], str] | None = None,
     prompt_version: str | None = None,
     scope_fn: Callable[[str], list[Scope]] | None = None,
+    planner: TwoStepPlanner | None = None,
 ) -> AnswerResult:
     """`scope_fn` derives the retrieval groups from the question text (core/scoping.py); without
     it the periods written in the dataset record are used (an oracle: the product has no such
     information)."""
     scopes = scope_fn(record.question) if scope_fn else scopes_for(record)
-    scoped = ScopedRetriever(retriever, scopes)
-    companies = list(dict.fromkeys(c for c, _ in scopes)) if scope_fn else record.companies
+    plan = planner.plan(record.question, scopes) if planner else None
+    scoped: ScopedRetriever | PlannedRetriever
+    if plan:
+        scoped = PlannedRetriever(retriever, plan.groups)
+        companies = plan.companies
+    else:
+        scoped = ScopedRetriever(retriever, scopes)
+        companies = list(dict.fromkeys(c for c, _ in scopes)) if scope_fn else record.companies
     recorder = RecordingLLM(generator)
     result = AnswerResult(
         record.id,
@@ -198,6 +224,18 @@ def answer_one(
     result.outcome = refusal_outcome(answerable=record.answerable, refused=result.refused)
     result.cited = [f"{c.source_label} | {c.quote}" for c in answer.citations]
     result.generator_cost, result.dropped_citations = meta.cost_usd, meta.dropped_citations
+    result.llm_calls = recorder.calls
+    result.prompt_tokens, result.completion_tokens = (
+        recorder.prompt_tokens,
+        recorder.completion_tokens,
+    )
+    if plan and isinstance(scoped, PlannedRetriever):
+        result.generator_cost += plan.cost_usd
+        result.llm_calls += plan.calls
+        result.prompt_tokens += plan.prompt_tokens
+        result.completion_tokens += plan.completion_tokens
+        result.sub_questions = sub_question_records(plan, scoped.found)
+        result.decomposition_fallback, result.decomposition_notes = plan.fallback, plan.dropped
     hits = scoped.last.chunks if scoped.last else []
     result.evidence = evidence_rows(hits, {c.chunk_id for c in answer.citations})
     output = recorder.last_output
@@ -266,6 +304,7 @@ def run_answers(
     prompt_version: str | None = None,
     scope_fn: Callable[[str], list[Scope]] | None = None,
     stopped: list[str] | None = None,
+    planner: TwoStepPlanner | None = None,
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
     cap (BudgetExceededError) stops the run and returns what was finished. Records whose id is in
@@ -286,6 +325,7 @@ def run_answers(
                 facts_of=facts_of,
                 prompt_version=prompt_version,
                 scope_fn=scope_fn,
+                planner=planner,
             )
         except BudgetExceededError as error:
             log.warning("cost_cap_reached", finished=len(results), total=len(records))

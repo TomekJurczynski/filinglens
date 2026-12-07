@@ -238,6 +238,12 @@ def eval_answers(
     ),
     split: Annotated[str, typer.Option(help="dev (default), test or all")] = "dev",
     ids: Annotated[str, typer.Option(help="Comma-separated question ids (default: all)")] = "",
+    categories: Annotated[
+        str, typer.Option(help="Comma-separated categories, e.g. multi_hop,comparison")
+    ] = "",
+    two_step: Annotated[
+        bool, typer.Option(help="Two-step agent: decompose, retrieve per sub-question, answer")
+    ] = False,
     limit: Annotated[int, typer.Option(help="Only the first N questions (0 = all)")] = 0,
     judge: Annotated[bool, typer.Option(help="Judge the answers (needs JUDGE_MODEL)")] = True,
     facts: Annotated[
@@ -317,10 +323,13 @@ def eval_answers(
             per_document=scoping == "document",
         )
     wanted = {i.strip() for i in ids.split(",") if i.strip()}
+    wanted_categories = {c.strip() for c in categories.split(",") if c.strip()}
     records = [
         r
         for r in load_dataset(dataset)
-        if (split == "all" or r.split == split) and (not wanted or r.id in wanted)
+        if (split == "all" or r.split == split)
+        and (not wanted or r.id in wanted)
+        and (not wanted_categories or r.category in wanted_categories)
     ]
     records = records[:limit] if limit else records
     # no fallback model: a run is never mixed across generators
@@ -359,6 +368,19 @@ def eval_answers(
         typer.echo(f"{result.question_id} {result.outcome or result.error[:40]} ${spent:.3f}")
 
     stopped: list[str] = []
+    planner = None
+    if two_step:
+        from filinglens.agent.two_step import TwoStepPlanner
+
+        if scope_fn is None:
+            typer.echo("--two-step needs --scoping company or document (fallback path).", err=True)
+            raise typer.Exit(code=2)
+        indexed_companies = sorted(manifest.companies)
+        planner = TwoStepPlanner(
+            generator,
+            indexed_companies,
+            {c: [y for y, _ in deps.periods_of(manifest, c)] for c in indexed_companies},
+        )
     fresh = run_answers(
         records,
         deps.retriever(manifest),
@@ -373,6 +395,7 @@ def eval_answers(
         prompt_version=prompt or None,
         scope_fn=scope_fn,
         stopped=stopped,
+        planner=planner,
     )
     by_id = {r.question_id: r for r in [*previous, *fresh]}
     results = [by_id[r.id] for r in records if r.id in by_id]  # dataset order
@@ -388,6 +411,8 @@ def eval_answers(
             "min_relevance": settings.min_relevance_score,
             "facts": facts,
             "scoping": scoping,
+            "two_step": two_step,
+            "categories": sorted(wanted_categories),
             "prompt": prompt or ("qa_v2" if facts else "qa_v1"),
             "chunk_size": settings.chunk_size,
             "max_cost_usd": max_cost,

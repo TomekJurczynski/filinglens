@@ -32,13 +32,18 @@ _OVER_TIME = re.compile(
 
 def companies_in(question: str, indexed: Sequence[str]) -> list[str]:
     """The indexed companies the question names (by name or ticker); all of them if none."""
+    return named_companies(question, indexed) or list(indexed)
+
+
+def named_companies(question: str, indexed: Sequence[str]) -> list[str]:
+    """The indexed companies the question names (by name or ticker); empty if none."""
     found = [
         c
         for c in indexed
         if re.search(rf"\b{re.escape(c)}\b", question, re.IGNORECASE)
         or (c in TICKERS and re.search(rf"\b{TICKERS[c]}\b", question))
     ]
-    return found or list(indexed)
+    return found
 
 
 def years_in(question: str, available: Sequence[int]) -> list[int]:
