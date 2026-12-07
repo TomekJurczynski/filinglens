@@ -282,3 +282,70 @@ def test_a_too_short_question_is_not_sent() -> None:
     ask_button(at).click().run()
     assert "/ask" not in sent
     assert any("at least 5" in w.value for w in at.warning)
+
+
+# --- report page -------------------------------------------------------------------------------
+
+
+def _finding(title: str, severity: str, quote: str, chunk_id: str = "abc123") -> dict[str, Any]:
+    return {
+        "title": title,
+        "severity": severity,
+        "explanation": f"{title} explained.",
+        "citations": [
+            {
+                "chunk_id": chunk_id,
+                "source_label": "mini_10-K_2026, Item 1A, para 2",
+                "quote": quote,
+            }
+        ],
+    }
+
+
+REPORT = {
+    "report": {
+        "company": "mini",
+        "executive_summary": "The main exposure is cybersecurity.",
+        "risks": [
+            _finding("Low risk item", "Low", "A small matter."),
+            _finding("Cyber exposure", "High", "Cybersecurity incidents could disrupt operations."),
+            _finding("Another high one", "High", "Same chunk, other finding."),
+        ],
+        "growth_opportunities": [_finding("New markets", "Medium", "We plan to expand.")],
+        "dropped_findings": 2,
+        "periods": [{"company": "mini", "fiscal_year": 2026, "period_end": "2026-01-31"}],
+        "model": "fake/llm",
+        "prompt_version": "report_v1",
+    },
+    "meta": {**ANSWER["meta"], "prompt_version": "report_v1"},  # type: ignore[dict-item]
+}
+
+
+def test_client_report_posts_without_the_agent() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/report"
+        assert json.loads(request.content) == {"ticker": "MINI", "use_agent": False}
+        return httpx.Response(200, json=REPORT, headers={"X-Cost-USD": "0.010000"})
+
+    result = api(handler).report("MINI")
+    assert result.cost_usd == 0.01 and result.body["report"]["company"] == "mini"
+
+
+def test_report_page_groups_findings_by_severity_and_shows_the_removed_count() -> None:
+    at = run_app(
+        routes(
+            **{
+                "/companies": httpx.Response(200, json=COMPANIES),
+                "/report": httpx.Response(200, json=REPORT, headers={"X-Cost-USD": "0.010000"}),
+            }
+        )
+    )
+    next(b for b in at.button if b.label == "Generate report").click()
+    at.run()
+    assert not at.exception
+    assert "The main exposure is cybersecurity." in [m.value for m in at.markdown]
+    labels = [e.label for e in at.expander]
+    assert labels.index("Cyber exposure") < labels.index("Low risk item")  # High before Low
+    assert any("2 findings removed by the citation check" in c for c in captions(at))
+    # two findings cite the same chunk: both get their own excerpt button (distinct keys)
+    assert sum(b.label == "Show full excerpt" for b in at.button) >= 3

@@ -74,6 +74,13 @@ class ApiClient:
         )
         return Answered(response.json(), float(response.headers.get("X-Cost-USD", "0") or 0))
 
+    def report(self, ticker: str) -> Answered:
+        """The baseline report of a company (no agent); it can take a minute or more."""
+        response = self._send(
+            "POST", "/report", json={"ticker": ticker, "use_agent": False}, timeout=300
+        )
+        return Answered(response.json(), float(response.headers.get("X-Cost-USD", "0") or 0))
+
     def upload(
         self, content: bytes, filename: str, media_type: str, ticker: str, form: str, year: int
     ) -> str:
