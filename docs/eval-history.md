@@ -188,6 +188,7 @@ only, about 0.5 USD) would give the missing column; not done without approval.
 | run | prompt | faith. | corr. all / answered / answerable | refusal acc. | false refusal | missed | cost |
 |---|---|---|---|---|---|---|---|
 | baseline (judge v1) | qa_v1 | 0.954 | 0.506 / 0.659 / 0.418 | 0.675 | 0.388 | 0.000 | 0.62 |
+| baseline (judge v2, re-judged) | qa_v1, old number rule | 0.771 | 0.606 / 0.817 / 0.530 | 0.675 | 0.388 | 0.000 | 0.62 + 0.49 judge |
 | A | qa_v1, new number rule | 0.727 | 0.671 / 0.852 / 0.614 | 0.722 | 0.333 | 0.000 | 0.62 |
 | B | qa_v3, new number rule | 0.741 | 0.696 / 0.782 / 0.644 | 0.810 | 0.197 | 0.154 | 0.68 |
 
@@ -209,3 +210,35 @@ only, about 0.5 USD) would give the missing column; not done without approval.
   unanswerable questions is the same in baseline, A and B (0.962).
 - The faithfulness of 0.73 is the stricter v2 definition (support must be in the cited quotes):
   32 of B's answers have an unsupported claim, mostly facts the model states beyond its quotes.
+
+## Agent, first runs on the 15-question dev subset (2026-12-07)
+
+Setup: `agent-run --subset 15` (stratified, includes comparison and multi_hop), gpt-oss-120b,
+`min_relevance` 0.63, `min_evidence` 2, no facts block in the answer prompt of the baseline run it
+is compared with (run B, qa_v3). Judged with the v2 prompts (cost 0.11 USD).
+
+- Stop reasons over three runs of the same 15 questions: covered 15/15, 14/15 + model_done,
+  14/15 + no_progress. Steps per question: 1 step for 11, 2 for 3, 5 for 1; mean cost 0.004 USD.
+  Median best cosine 0.76 (min 0.00 where the search returned nothing), so the 0.63 gate is not
+  the problem: it almost never rejects. **"covered" is too easy**: a single k=6 search nearly
+  always returns two independent chunks, so the agent behaves like the baseline's one search for
+  70% of the questions.
+- Against run B (same questions, correctness): 2 better (q023, q036), 8 same, 4 worse (q001,
+  q002, q018, q025), 1 not comparable (q019, an error in B). Mean correctness 0.43 against
+  0.54, faithfulness 0.45 against 0.52 (n=10 and 9). With n=15 and run-to-run noise (q001 was
+  answered in one run and a refusal in the next) this is no evidence of a difference either way.
+- Why answers were refused (guard notes recorded per run): the model gave no usable answer (an
+  invalid JSON on synthesis), the model itself said "insufficient", a quote not found, and one
+  answer whose text contained the digits of a chunk id (q005: the model wrote the id into the
+  answer, and the number check then read its digits as claims).
+- q025 (unanswerable) was answered by the agent and refused by B: the unit "covered" does not
+  mean the evidence answers the question.
+- AAPL report: covered after 5-7 steps, 0.025-0.031 USD. Four findings dropped per run; the
+  reasons: 3 of 4 cite only the `facts` pseudo-chunk (`unknown_chunk [facts]`: the guard accepts
+  numbers from the XBRL block but a citation must be a document chunk), and 2 contain numbers the
+  model calculated itself (68,208 + 9,906 = 78,114: correctly caught). So the guard works; the
+  report prompt invites citing `facts`, which can never verify.
+- One earlier AAPL run returned an empty report (no_progress after 2 steps, the model's calls
+  found nothing). Now: after a step that found nothing the plan's own untried query goes first,
+  a failed plan is retried once, and an empty report says why (no evidence / findings removed
+  by the guard / model failures) instead of "0 risk findings".

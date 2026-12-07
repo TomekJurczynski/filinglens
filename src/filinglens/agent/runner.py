@@ -41,6 +41,8 @@ def summary_row(record: QARecord, result: AgentResult) -> dict[str, Any]:
     answer = result.result
     return {
         "id": record.id,
+        "question": record.question,
+        "reference": record.reference_answer,
         "category": record.category,
         "answerable": record.answerable,
         "stop_reason": result.stop_reason,
@@ -53,7 +55,9 @@ def summary_row(record: QARecord, result: AgentResult) -> dict[str, Any]:
         ],
         "llm_failures": result.llm_failures,
         "refused": getattr(answer, "insufficient_evidence", None),
+        "guard_notes": result.guard_notes,
         "answer": getattr(answer, "answer", ""),
+        "cited": [f"{c.source_label} | {c.quote}" for c in getattr(answer, "citations", [])],
     }
 
 

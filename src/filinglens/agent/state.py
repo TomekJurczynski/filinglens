@@ -77,3 +77,4 @@ class AgentState(TypedDict, total=False):
     llm_failures: int
     result: Any  # Report or Answer, set by the guard node
     dropped: int  # findings (report) or citations (question) the guard removed
+    guard_notes: list[str]  # why the guard dropped a finding or the answer was a refusal

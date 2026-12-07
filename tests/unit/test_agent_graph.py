@@ -200,7 +200,7 @@ def test_a_made_up_tool_or_area_is_logged_as_an_error_and_the_run_goes_on() -> N
     )
     result, _ = ask(
         ScriptRetriever([APART]),
-        [plan("q1"), bad, reflect(), act("single source"), reflect(), qa()],
+        [plan("plan query"), bad, reflect(), act("single source"), reflect(), qa()],
     )
     assert [e.ok for e in result.log[:2]] == [False, False]
     assert "unknown tool" in str(result.log[0].error) and "unknown area" in str(result.log[1].error)
@@ -209,7 +209,7 @@ def test_a_made_up_tool_or_area_is_logged_as_an_error_and_the_run_goes_on() -> N
 
 def test_the_same_call_twice_is_not_run_twice() -> None:
     script = [
-        plan("q1"),
+        plan("plan query"),
         act("same"),
         reflect(),
         act("same"),
@@ -249,9 +249,24 @@ def test_when_reflect_fails_the_run_goes_on_with_the_deterministic_gaps() -> Non
 
 
 def test_when_the_plan_fails_one_area_with_the_question_is_used() -> None:
-    script = ["bad", "bad", act("one", area="question"), reflect(), qa()]
+    script = ["bad", "bad", "bad", "bad", act("one", area="question"), reflect(), qa()]
+    result, _ = ask(ScriptRetriever([APART]), script)  # both plan attempts fail
+    assert result.llm_failures == 2 and list(result.coverage) == ["question/apple/any"]
+
+
+def test_a_failed_plan_is_asked_for_once_more() -> None:
+    script = ["bad", "bad", plan("q1"), act("one"), reflect(), qa()]
     result, _ = ask(ScriptRetriever([APART]), script)
-    assert result.llm_failures == 1 and list(result.coverage) == ["question/apple/any"]
+    assert result.llm_failures == 1 and list(result.coverage) == ["supply/apple/any"]
+
+
+def test_after_a_step_that_found_nothing_the_plans_own_search_goes_first() -> None:
+    script = [plan("first", "second"), act("model one"), reflect(), act("model two"), qa()]
+    retriever = ScriptRetriever([[], APART])
+    result, _ = ask(retriever, script)
+    assert retriever.calls[0]["query"] == "model one"
+    assert retriever.calls[1]["query"] == "first"  # not the model's "model two"
+    assert result.stop_reason == "covered"
 
 
 # --- the guard -----------------------------------------------------------------------------------
@@ -307,6 +322,62 @@ def test_a_report_starts_from_the_fixed_areas_without_asking_the_model_to_plan()
     assert len(result.coverage) == 8  # one unit per fixed area
     assert result.result.growth_opportunities[0].title == "Supplier strategy"
     assert result.dropped == 0
+
+
+def test_a_report_without_evidence_says_so_instead_of_being_empty() -> None:
+    call = json.dumps(
+        {
+            "calls": [
+                {
+                    "tool": "search_filings",
+                    "args": {"company": "apple", "query": "principal products"},
+                    "area": "business_model",
+                }
+            ]
+        }
+    )
+    llm = FakeLLM([call])
+    agent = deps(ScriptRetriever([[]], best=0.1), llm, Limits(max_steps=1))
+    result = run_agent(agent, "report", ["apple"])
+    assert isinstance(result.result, Report) and not result.result.risks
+    assert result.result.executive_summary.startswith("No report for apple: no relevant evidence")
+    assert "'steps'" in result.result.executive_summary
+
+
+def test_the_reason_the_guard_drops_a_finding_is_recorded() -> None:
+    call = json.dumps(
+        {
+            "calls": [
+                {
+                    "tool": "search_filings",
+                    "args": {"company": "apple", "query": "principal products"},
+                    "area": "business_model",
+                }
+            ]
+        }
+    )
+    area_output = json.dumps(
+        {
+            "executive_summary": "",
+            "risks": [
+                {
+                    "title": "Invented risk",
+                    "severity": "High",
+                    "explanation": "Apple is doomed.",
+                    "citations": [{"chunk_id": "apple-1A-1", "quote": "text that is nowhere"}],
+                }
+            ],
+            "growth_opportunities": [],
+        }
+    )
+    llm = FakeLLM([call, area_output])
+    agent = deps(ScriptRetriever([APART]), llm, Limits(max_steps=1))
+    result = run_agent(agent, "report", ["apple"])
+    assert result.dropped == 1 and len(result.guard_notes) == 1
+    assert result.guard_notes[0].startswith("Invented risk:")
+    assert "apple-1A-1" in result.guard_notes[0]
+    assert result.result.executive_summary.startswith("No report for apple")  # type: ignore[union-attr]
+    assert "1 drafted findings were removed" in result.result.executive_summary  # type: ignore[union-attr]
 
 
 # --- the runner helpers --------------------------------------------------------------------------
