@@ -4,6 +4,10 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- `POST /compare` (docs/03): two companies on one aspect, per-company retrieval with the relevance gate, one synthesis call (`compare_v1`), the same citation guard per company, periods filled by code; a "Compare" tab in the UI.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

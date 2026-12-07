@@ -494,3 +494,84 @@ def test_langfuse_needs_keys_and_is_off_by_default(tmp_path: Path) -> None:
     assert make_settings(tmp_path).langfuse_enabled is False
     with pytest.raises(ValueError, match="LANGFUSE_PUBLIC_KEY"):
         make_settings(tmp_path, langfuse_enabled=True)
+
+
+# --- compare (4.8) ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_companies(tmp_path: Path) -> Settings:
+    """Two indexed companies (the fixture filing under two tickers)."""
+    settings = make_settings(tmp_path, min_relevance_score=0.0)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for ticker in ("mini", "other"):
+        text = FIXTURE.read_text(encoding="utf-8")
+        (raw / f"{ticker}_10-K_2026.html").write_text(text, encoding="utf-8")
+    manifest = new_manifest("fake/hashing-embedder", "test", 900, 120, 1)
+    store = ChromaVectorStore(settings.chroma_dir, manifest.collection)
+    ingest_folder(raw, store=store, embedder=EMBEDDER, manifest=manifest, batch_size=8)
+    write_manifest(manifest_path(settings.data_dir), manifest)
+    return settings
+
+
+def compare_json(settings: Settings) -> str:
+    manifest = read_manifest(manifest_path(settings.data_dir))
+    assert manifest is not None
+    store = ChromaVectorStore(settings.chroma_dir, manifest.collection)
+    companies = []
+    for company in ("mini", "other"):
+        chunk_id = next(
+            c.chunk_id for c in store.chunks_of({"company": company}) if "Cybersecurity" in c.text
+        )
+        finding = {
+            "title": "Cybersecurity exposure",
+            "severity": "Medium",
+            "explanation": "Cybersecurity incidents could disrupt operations.",
+            "citations": [{"chunk_id": chunk_id, "quote": "Cybersecurity incidents"}],
+        }
+        companies.append({"company": company, "findings": [finding]})
+    return json.dumps({"summary": "Both face cyber risk.", "companies": companies})
+
+
+def test_compare_returns_findings_per_company_periods_headers_and_a_trace(
+    two_companies: Settings,
+) -> None:
+    llm = FakeLLM([compare_json(two_companies)])
+    response = client(two_companies, llm).post(
+        "/compare", json={"tickers": ["MINI", "OTHER"], "aspect": "cybersecurity risk"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body["per_company"]) == {"mini", "other"}
+    assert all(len(f) == 1 for f in body["per_company"].values())
+    assert body["summary"] == "Both face cyber risk."
+    assert {p["company"] for p in body["periods"]} == {"mini", "other"}
+    assert body["meta"]["prompt_version"] == "compare_v1"
+    assert len(llm.calls) == 1
+    assert float(response.headers["X-Cost-USD"]) == pytest.approx(0.001)
+    trace = trace_lines(two_companies)[-1]
+    assert trace["name"] == "compare" and trace["trace_id"] == response.headers["X-Trace-Id"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "status", "code"),
+    [
+        ({"tickers": ["MINI", "mini"], "aspect": "cybersecurity risk"}, 422, "validation_error"),
+        ({"tickers": ["MINI"], "aspect": "cybersecurity risk"}, 422, "validation_error"),
+        ({"tickers": ["MINI", "NOPE"], "aspect": "cybersecurity risk"}, 404, "company_not_found"),
+    ],
+)
+def test_compare_error_codes(
+    two_companies: Settings, payload: dict[str, object], status: int, code: str
+) -> None:
+    response = client(two_companies).post("/compare", json=payload)
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+
+
+def test_compare_with_the_llm_down_is_a_502(two_companies: Settings) -> None:
+    llm = FakeLLM([LLMUnavailableError("down")])
+    response = client(two_companies, llm).post(
+        "/compare", json={"tickers": ["MINI", "OTHER"], "aspect": "cybersecurity risk"}
+    )
+    assert response.status_code == 502

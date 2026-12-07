@@ -210,6 +210,42 @@ def report_tab(client: ApiClient) -> None:
         st.caption(report_line(report, meta, result.cost_usd))
 
 
+def compare_tab(client: ApiClient) -> None:
+    st.subheader("Compare two companies")
+    st.caption("One aspect, evidence searched per company; every finding cites its own company.")
+    try:
+        tickers = [c["ticker"] for c in client.companies()]
+    except ApiProblem as problem:
+        show_problem(problem)
+        return
+    if len(tickers) < 2:
+        st.info("Need two companies. Upload filings on the Companies tab.")
+        return
+    columns = st.columns(2)
+    first = columns[0].selectbox("First company", tickers, index=0, key="cmp_a")
+    second = columns[1].selectbox("Second company", tickers, index=1, key="cmp_b")
+    aspect = st.text_input(
+        "Aspect", placeholder="geographic concentration of sales", key="cmp_aspect"
+    )
+    if st.button("Compare", type="primary"):
+        try:
+            with st.spinner("Comparing..."):
+                st.session_state["last_compare"] = client.compare([first, second], aspect)
+        except ApiProblem as problem:
+            show_problem(problem)
+            return
+    if "last_compare" in st.session_state:
+        result = st.session_state["last_compare"]
+        body = result.body
+        st.markdown(body["summary"])
+        line = periods_line(body.get("periods", []))
+        if line:
+            st.caption(line)
+        for company, findings in body["per_company"].items():
+            show_findings(client, company.title(), findings, f"c{company}")
+        st.caption(run_line(body["meta"], result.cost_usd))
+
+
 def evaluation_tab() -> None:
     """Compare two evaluation runs from evals/results/ (files, no API call)."""
     st.subheader("Evaluation runs")
@@ -234,8 +270,8 @@ def main() -> None:
     st.title("FilingLens")
     st.caption("Due diligence questions over 10-K filings, with citations checked by code.")
     client = get_client()
-    companies, questions, reports, evaluation = st.tabs(
-        ["Companies", "Questions", "Report", "Evaluation"]
+    companies, questions, reports, comparison, evaluation = st.tabs(
+        ["Companies", "Questions", "Report", "Compare", "Evaluation"]
     )
     with companies:
         companies_tab(client)
@@ -243,6 +279,8 @@ def main() -> None:
         questions_tab(client)
     with reports:
         report_tab(client)
+    with comparison:
+        compare_tab(client)
     with evaluation:
         evaluation_tab()
     st.divider()
