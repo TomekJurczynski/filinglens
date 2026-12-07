@@ -4,9 +4,13 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added
 
 - `POST /compare` (docs/03): two companies on one aspect, per-company retrieval with the relevance gate, one synthesis call (`compare_v1`), the same citation guard per company, periods filled by code; a "Compare" tab in the UI.
+- Retrieval smoke in CI (`scripts/retrieval_smoke.py`, `make smoke`): Hit@5 of the hybrid retriever on a fixed synthetic set of 24 questions, no LLM and no network; the check fails when Hit@5 is more than 0.03 below `tests/fixtures/smoke/baseline.json`. It guards the retrieval code, not model quality (that is `make eval`).
+- The Langfuse exporter is tested only against a mock, not a real Langfuse instance.
 
 ## [0.4.0] - 2026-12-07
 
