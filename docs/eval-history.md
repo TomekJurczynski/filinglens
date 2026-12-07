@@ -828,3 +828,25 @@ still have none at k = 15. The gain flattens: most of it is between 6 and 10. Wh
 not show: whether the added chunks change the answers (they were not generated or judged), and the
 context grows by 2.5 times at k = 15 with the same 15-candidate pool. The default budget is not
 changed.
+
+## Pre-registered: evidence budget 10 per company, gate 1 (decided 2026-12-07, before any run)
+
+Motivation: the failure analysis (30 of 34 imperfect answers retrieval-limited) and the free
+coverage diagnostic (mean gold coverage of the context 0.289 to 0.416 for multi_hop + comparison
+when the per-company budget goes from 6 to 10).
+
+- **Variant:** per-company evidence budget 10 (`--k 10`, the option was added to `eval-answers`;
+  `TOP_K_FINAL` is the same setting for the API). The default stays 6 whatever the result.
+- **Gate 1:** only the 24 multi_hop + comparison dev questions, rung 1 (`--scoping company`),
+  `qa_v4` + facts, Sonnet v3 judge, judge budget cap 0.6 USD. Reference: the cached rung 1 run
+  on the same 24 questions (`dev-qa-v4-company-scopes`, k = 6; the judge cache serves unchanged
+  answers, so a changed answer is the only thing that is judged again).
+- **Proceed to the full 80 only if all three hold on the 24:**
+  1. paired correctness wins >= 1.5 x losses against rung 1;
+  2. binary faithfulness is not lower than rung 1 by more than 3 percentage points;
+  3. generator cost per question <= 2 x rung 1.
+- **Otherwise:** record a negative result and keep the default 6. The full 80 are not run
+  without the owner's decision either way.
+- **Also reported:** prompt and completion tokens and cost per question, false refusals (and
+  missed refusals), and the number of questions saved if the run stops (credit or auth error:
+  stop at once; the journal and the judge cache allow a resume).
