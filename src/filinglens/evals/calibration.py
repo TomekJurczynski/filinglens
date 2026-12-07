@@ -16,7 +16,7 @@ Correctness is compared on the three-level scale, exactly and within one step.
 import json
 import random
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,10 +30,20 @@ SEED = 20261207
 
 
 def pick_sample(
-    questions: Sequence[dict[str, Any]], *, n: int = SAMPLE_SIZE, seed: int = SEED
+    questions: Sequence[dict[str, Any]],
+    *,
+    n: int = SAMPLE_SIZE,
+    seed: int = SEED,
+    exclude: Collection[str] = (),
 ) -> list[dict[str, Any]]:
-    """n answers without errors, spread over the categories as evenly as the data allows."""
-    pool = [q for q in questions if not q["error"] and q["correctness"] is not None]
+    """n answers without errors, spread over the categories as evenly as the data allows.
+
+    Answers whose question id is in `exclude` (rated in an earlier set) are never picked."""
+    pool = [
+        q
+        for q in questions
+        if not q["error"] and q["correctness"] is not None and q["question_id"] not in exclude
+    ]
     by_category: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for q in sorted(pool, key=lambda q: q["question_id"]):
         by_category[q["category"]].append(q)

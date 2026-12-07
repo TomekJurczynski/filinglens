@@ -113,3 +113,13 @@ def test_rejudge_scores_again_and_asks_faithfulness_for_everything_but_the_bare_
     assert again[0]["correctness"] == 1.0 and again[0]["faithfulness"] == 0.0  # no quote
     assert again[1]["correctness"] == 0.0 and again[1]["faithfulness"] is None
     assert cost > 0 and len(judge.calls) == 3
+
+
+def test_a_new_sample_never_repeats_an_answer_that_was_rated_before() -> None:
+    rows = [
+        {"question_id": f"q{i:03d}", "category": "numeric", "error": "", "correctness": 1.0}
+        for i in range(10)
+    ]
+    earlier = {"q000", "q001", "q002"}
+    sample = pick_sample(rows, n=5, exclude=earlier)
+    assert len(sample) == 5 and not {q["question_id"] for q in sample} & earlier
