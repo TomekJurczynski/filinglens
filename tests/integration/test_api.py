@@ -28,6 +28,7 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
         "embed_model_revision": "test",
         "llm_model": "fake/llm",
         "min_relevance_score": 0.2,
+        "facts_db": tmp_path / "data" / "index" / "facts.sqlite",
         **overrides,
     }
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
@@ -330,3 +331,52 @@ def test_missing_llm_model_is_a_config_error(indexed: Settings) -> None:
     )
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "config_error"
+
+
+def report_json(chunk_id: str, quote: str) -> str:
+    finding = {
+        "title": "Cybersecurity exposure",
+        "severity": "Medium",
+        "explanation": "Cybersecurity incidents could disrupt operations.",
+        "citations": [{"chunk_id": chunk_id, "quote": quote}],
+    }
+    return json.dumps({"executive_summary": "", "risks": [finding], "growth_opportunities": []})
+
+
+def test_report_returns_guarded_findings_and_run_meta(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, min_relevance_score=0.0)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "mini_10-K_2026.html").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+    manifest = new_manifest("fake/hashing-embedder", "test", 900, 120, 1)
+    store = ChromaVectorStore(settings.chroma_dir, manifest.collection)
+    ingest_folder(raw, store=store, embedder=EMBEDDER, manifest=manifest, batch_size=8)
+    write_manifest(manifest_path(settings.data_dir), manifest)
+    chunk_id = first_chunk_id(settings)
+    llm = FakeLLM(
+        [report_json(chunk_id, "Cybersecurity incidents"), '{"executive_summary": "One risk."}']
+    )
+    response = client(settings, llm).post(
+        "/report", json={"ticker": "MINI", "use_agent": False, "areas": ["regulatory_legal"]}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["report"]["risks"][0]["citations"][0]["chunk_id"] == chunk_id
+    assert body["report"]["executive_summary"] == "One risk."
+    assert body["meta"]["prompt_version"] == "report_v1"
+    assert float(response.headers["X-Cost-USD"]) == pytest.approx(0.002)
+
+
+@pytest.mark.parametrize(
+    ("payload", "status", "code"),
+    [
+        ({"ticker": "MINI"}, 422, "validation_error"),  # use_agent defaults to true: not yet
+        ({"ticker": "MINI", "use_agent": False, "areas": ["nope"]}, 422, "validation_error"),
+        ({"ticker": "NOPE", "use_agent": False}, 404, "company_not_found"),
+    ],
+)
+def test_report_error_codes(
+    indexed: Settings, payload: dict[str, object], status: int, code: str
+) -> None:
+    response = client(indexed).post("/report", json=payload)
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
