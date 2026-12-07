@@ -1,5 +1,7 @@
 import json
+from dataclasses import asdict
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -7,7 +9,11 @@ from filinglens.core.interfaces import Retrieval
 from filinglens.core.llm import BudgetExceededError
 from filinglens.core.schemas import Chunk, ScoredChunk
 from filinglens.evals.answers import (
+    AnswerResult,
     ScopedRetriever,
+    append_result,
+    load_journal,
+    load_previous,
     run_answers,
     scopes_for,
     summarize,
@@ -241,3 +247,54 @@ def test_without_facts_the_same_answer_fails_the_number_rule() -> None:
     answer = gen("Revenue was 713,163 million.", [("w1", "Tariffs on imported goods cost Walmart")])
     [result] = run_answers([record()], StubRetriever(), FakeLLM([answer]), None, mode="vector")
     assert result.refused is True and result.unsupported_numbers == ["713163"]
+
+
+# --- journal and resume ----------------------------------------------------------------------
+
+
+def test_each_result_is_appended_to_the_journal_as_it_finishes(tmp_path: Path) -> None:
+    journal = tmp_path / "journals" / "r1.jsonl"
+    records = [record(id="q100"), record(id="q101")]
+    seen: list[int] = []
+
+    def on_result(result: AnswerResult) -> None:
+        append_result(journal, "r1", result)
+        seen.append(len(journal.read_text(encoding="utf-8").splitlines()))
+
+    run_answers(
+        records, StubRetriever(), FakeLLM([GOOD, GOOD]), None, mode="vector", on_result=on_result
+    )
+    assert seen == [1, 2]  # the line is on disk before the next question starts
+    assert json.loads(journal.read_text(encoding="utf-8").splitlines()[0])["run_id"] == "r1"
+    assert [r.question_id for r in load_journal(journal)] == ["q100", "q101"]
+
+
+def test_a_torn_last_line_and_other_runs_are_ignored_and_the_last_line_wins(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "r1.jsonl"
+    failed = AnswerResult("q100", "numeric", "owner", True, error="generator: LLM down")
+    [good] = run_answers([record(id="q100")], StubRetriever(), FakeLLM([GOOD]), None, mode="vector")
+    append_result(journal, "r1", failed)
+    append_result(journal, "r1", good)  # a rerun of the same question
+    append_result(journal, "other", AnswerResult("q999", "numeric", "owner", True))
+    with journal.open("a", encoding="utf-8") as handle:
+        handle.write('{"run_id": "r1", "question_id": "q1')  # the process died here
+    loaded = load_journal(journal, "r1")
+    assert [r.question_id for r in loaded] == ["q100"] and not loaded[0].error
+
+
+def test_skipped_questions_are_not_run_again() -> None:
+    generator = FakeLLM([GOOD])
+    records = [record(id="q100"), record(id="q101")]
+    results = run_answers(records, StubRetriever(), generator, None, mode="vector", skip={"q100"})
+    assert [r.question_id for r in results] == ["q101"] and len(generator.calls) == 1
+
+
+def test_a_result_file_can_seed_a_resumed_run(tmp_path: Path) -> None:
+    [good] = run_answers([record(id="q100")], StubRetriever(), FakeLLM([GOOD]), None, mode="vector")
+    failed = AnswerResult("q101", "numeric", "owner", True, error="generator: LLM down")
+    path = tmp_path / "result.json"
+    path.write_text(json.dumps({"questions": [asdict(good), asdict(failed)]}), encoding="utf-8")
+    previous = load_previous(path)
+    assert [(r.question_id, bool(r.error)) for r in previous] == [("q100", False), ("q101", True)]
