@@ -246,8 +246,19 @@ def eval_answers(
     tag: Annotated[str, typer.Option(help="Label of the run")] = "",
     out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
     final: Annotated[bool, typer.Option(help="Allow the test split (final report only)")] = False,
+    run_id: Annotated[
+        str, typer.Option(help="Name of the run and of its journal (default: date_commit_tag)")
+    ] = "",
+    resume_from: Annotated[
+        Path | None,
+        typer.Option(help="Journal (.jsonl) or result (.json) of an earlier part of this run"),
+    ] = None,
 ) -> None:
-    """Answer the questions with the real pipeline and judge the answers. COSTS MONEY."""
+    """Answer the questions with the real pipeline and judge the answers. COSTS MONEY.
+
+    Every finished question is appended to evals/results/journals/<run-id>.jsonl at once. After a
+    crash or a rate limit, pass --resume-from with that journal (or with a result file): the
+    questions that finished without an error are kept and only the rest are run."""
     import json
 
     from filinglens.api.deps import Deps
@@ -255,6 +266,8 @@ def eval_answers(
     from filinglens.evals.answers import (
         answers_document,
         answers_markdown,
+        append_result,
+        load_previous,
         run_answers,
     )
     from filinglens.evals.dataset import load_dataset
@@ -289,15 +302,35 @@ def eval_answers(
         LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost) if judge else None
     )
     started_at = git_state()  # recorded in the result: the run may outlast later commits
-    typer.echo(f"{len(records)} questions, generator {generator.model}, cap ${max_cost:.2f}")
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    run_id = run_id or f"{stamp}_{started_at['commit']}_{tag or 'run'}"
+    journal = out / "journals" / f"{run_id}.jsonl"
+    wanted_ids = {r.id for r in records}
+    previous = (
+        [r for r in load_previous(resume_from) if not r.error and r.question_id in wanted_ids]
+        if resume_from
+        else []
+    )
+    if journal.exists() and journal != resume_from:
+        typer.echo(f"Journal {journal} exists. Use --resume-from or another --run-id.", err=True)
+        raise typer.Exit(code=2)
+    if resume_from and journal != resume_from:  # the new journal is complete in itself
+        for old in previous:
+            append_result(journal, run_id, old)
+    done = {r.question_id for r in previous}
+    typer.echo(
+        f"{len(records)} questions ({len(done)} already done), generator {generator.model}, "
+        f"cap ${max_cost:.2f}, journal {journal}"
+    )
 
     def show(result: "AnswerResult") -> None:
+        append_result(journal, run_id, result)
         spent = generator.total_cost_usd + (judge_llm.total_cost_usd if judge_llm else 0.0)
         typer.echo(f"{result.question_id} {result.outcome or result.error[:40]} ${spent:.3f}")
         if spent >= max_cost:  # both clients share one budget
             generator.max_cost_usd = 0.0
 
-    results = run_answers(
+    fresh = run_answers(
         records,
         deps.retriever(manifest),
         generator,
@@ -307,7 +340,10 @@ def eval_answers(
         min_relevance=settings.min_relevance_score,
         on_result=show,
         facts_of=(lambda company: deps.facts_for(manifest, company)) if facts else None,
+        skip=done,
     )
+    by_id = {r.question_id: r for r in [*previous, *fresh]}
+    results = [by_id[r.id] for r in records if r.id in by_id]  # dataset order
     document = answers_document(
         results,
         dataset=dataset,
@@ -328,7 +364,6 @@ def eval_answers(
         git=started_at,
     )
     out.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y-%m-%d")
     name = f"{stamp}_{started_at['commit']}_answers{'_' + tag if tag else ''}"
     (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")

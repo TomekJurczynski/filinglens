@@ -12,9 +12,10 @@ would pick the company the same way. The score of the real baseline for question
 companies is therefore the score with this scoping.
 """
 
+import json
 from collections import defaultdict
-from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import fmean
@@ -230,11 +231,15 @@ def run_answers(
     min_relevance: float = 0.63,
     on_result: Callable[[AnswerResult], None] | None = None,
     facts_of: Callable[[str], str] | None = None,
+    skip: Collection[str] = (),
 ) -> list[AnswerResult]:
     """Answer and judge every record. A provider failure marks that record and goes on; the cost
-    cap (BudgetExceededError) stops the run and returns what was finished."""
+    cap (BudgetExceededError) stops the run and returns what was finished. Records whose id is in
+    `skip` (already done in an earlier part of the same run) are not run again."""
     results: list[AnswerResult] = []
     for record in records:
+        if record.id in skip:
+            continue
         try:
             result = answer_one(
                 record,
@@ -262,6 +267,46 @@ def run_answers(
         if on_result:
             on_result(result)
     return results
+
+
+# --- journal: one line per finished question, so a crash never loses completed work ----------
+
+
+def append_result(path: Path, run_id: str, result: AnswerResult) -> None:
+    """Add one result to the journal of a run. The line is written and closed at once."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps({"run_id": run_id, **asdict(result)}, ensure_ascii=False)
+    with path.open("a", encoding="utf-8") as journal:
+        journal.write(line + "\n")
+
+
+def result_from_dict(row: dict[str, Any]) -> AnswerResult:
+    known = {f.name for f in fields(AnswerResult)}
+    return AnswerResult(**{k: v for k, v in row.items() if k in known})
+
+
+def load_journal(path: Path, run_id: str | None = None) -> list[AnswerResult]:
+    """Results of a journal, the last line of a question winning. A half-written last line (the
+    process died while writing) is ignored. With `run_id`, lines of other runs are skipped."""
+    latest: dict[str, AnswerResult] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if run_id is not None and row.get("run_id") != run_id:
+            continue
+        result = result_from_dict(row)
+        latest[result.question_id] = result
+    return list(latest.values())
+
+
+def load_previous(path: Path) -> list[AnswerResult]:
+    """Results of an earlier part of a run: a journal (.jsonl) or a finished result file (.json)."""
+    if path.suffix == ".jsonl":
+        return load_journal(path)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return [result_from_dict(q) for q in document["questions"]]
 
 
 # --- aggregation -----------------------------------------------------------------------------

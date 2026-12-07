@@ -36,3 +36,6 @@ coverage.xml
 *.log
 *.sqlite
 *.sqlite3
+
+# per-question journals of evaluation runs (the result files are the record)
+evals/results/journals/
