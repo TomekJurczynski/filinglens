@@ -21,7 +21,7 @@ model costs a step, not the run.
 
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -38,7 +38,16 @@ from filinglens.agent.state import (
     ReflectOutput,
     ToolCall,
 )
-from filinglens.agent.stop import Limits, StopReason, Unit, coverage, decide
+from filinglens.agent.stop import (
+    Limits,
+    StopReason,
+    Unit,
+    Verdict,
+    answered_units,
+    coverage,
+    decide,
+    unit_evidence,
+)
 from filinglens.agent.tools import Tool, ToolResult, catalog
 from filinglens.baseline.areas import AREAS, Area
 from filinglens.baseline.report import (
@@ -58,14 +67,16 @@ from filinglens.core.qa import (
     periods_of,
 )
 from filinglens.core.schemas import Answer, Chunk, Citation, Finding, Report, ScoredChunk
+from filinglens.evals.evidence import evidence_rows
 
 log = structlog.get_logger()
 
 PLAN_PROMPT = "agent_plan_v1"
 ACT_PROMPT = "agent_act_v1"
-REFLECT_PROMPT = "agent_reflect_v1"
+REFLECT_PROMPT = "agent_reflect_v2"
 REPORT_PROMPT = "report_v2"
 QA_PROMPT = "qa_v4"
+NL = chr(10)
 MAX_CALLS_PER_STEP = 3
 PLAN_ATTEMPTS = 2
 MAX_SYNTHESIS_CHUNKS = 10
@@ -97,6 +108,9 @@ class AgentResult:
     dropped: int
     llm_failures: int
     guard_notes: list[str] = field(default_factory=list)
+    verdict_notes: list[str] = field(default_factory=list)
+    evidence: list[dict[str, Any]] = field(default_factory=list)  # what the judge reads
+    facts: str = ""
 
 
 def _spend(state: AgentState, response: LLMResponse) -> dict[str, Any]:
@@ -112,13 +126,49 @@ def _unit_name(unit: Unit) -> str:
     return f"{unit.area}/{unit.company}/{unit.fiscal_year or 'any'}"
 
 
+def _task_limits(state: AgentState, limits: Limits) -> Limits:
+    """The limits with the evidence a unit needs for this task (reports 2, questions 1)."""
+    return replace(limits, min_evidence=limits.need(state["task"]))
+
+
 def _coverage_text(state: AgentState, limits: Limits) -> str:
+    need = limits.need(state["task"])
+    answered = set(state.get("answered", []))
     found = coverage(state["units"], state.get("area_evidence", {}), state.get("evidence", {}))
-    return "\n".join(
+    return NL.join(
         f"- area_id `{u.area}`, company {u.company}, fiscal year {u.fiscal_year or 'any'}: "
-        f"{n} of {limits.min_evidence}"
+        f"{n} of {need} independent pieces; answered: {'yes' if u in answered else 'not yet'}"
         for u, n in sorted(found.items())
     )
+
+
+def _verdict_note(state: AgentState, verdict: Verdict, accepted: set[Unit]) -> str:
+    """One line for the record: what the model claimed and whether the code accepted it."""
+    unit = Unit(verdict.area, verdict.company, verdict.fiscal_year)
+    known = unit in set(state["units"])
+    ok = unit in accepted
+    return (
+        f"step {state.get('steps', 0)} {_unit_name(unit)} answered={verdict.answered} "
+        f"ids={list(verdict.chunk_ids)} -> {'accepted' if ok else 'rejected'}"
+        + ("" if known else " (no such unit)")
+    )
+
+
+def _evidence_text(state: AgentState) -> str:
+    """What the reflect step reads: per unit, the chunks that passed the relevance gate (id, source
+    label and the start of the text), so the model can say which of them answer it."""
+    evidence = state.get("evidence", {})
+    titles = {a.id: a.title for a in state["plan"]}
+    blocks: list[str] = []
+    for unit in state["units"]:
+        chunks = unit_evidence(unit, state.get("area_evidence", {}), evidence)
+        head = (
+            f"UNIT area_id `{unit.area}` ({titles.get(unit.area, '')}), company {unit.company}, "
+            f"fiscal_year {unit.fiscal_year or 'null'}:"
+        )
+        rows = [f"  - chunk_id {c.chunk_id} [{c.source_label}]: {c.text[:260]}" for c in chunks[:5]]
+        blocks.append(NL.join([head, *(rows or ["  (no relevant chunk yet)"])]))
+    return NL.join(blocks)
 
 
 def _outcome(entry: LogEntry) -> str:
@@ -162,8 +212,9 @@ def fallback_gaps(state: AgentState, limits: Limits) -> list[Gap]:
     used = _used_queries(state)
     plan = {a.id: a for a in state["plan"]}
     gaps: list[Gap] = []
+    answered = set(state.get("answered", []))
     for unit, count in found.items():
-        if count >= limits.min_evidence:
+        if count >= limits.need(state["task"]) and unit in answered:
             continue
         for query in plan[unit.area].queries:
             if not any(query in text for text in used):
@@ -270,7 +321,7 @@ def build_graph(deps: AgentDeps) -> Any:
             tools=catalog(deps.tools),
             step=str(state.get("steps", 0) + 1),
             max_steps=str(limits.max_steps),
-            need=str(limits.min_evidence),
+            need=str(limits.need(state["task"])),
             coverage=_coverage_text(state, limits),
             gaps=_gaps_text(gaps),
             log=_log_text(state),
@@ -339,35 +390,62 @@ def build_graph(deps: AgentDeps) -> Any:
     def reflect(state: AgentState) -> dict[str, Any]:
         updates: dict[str, Any] = {}
         elapsed = deps.clock() - state["started_at"]
-        # the model is asked only when the run is not over anyway
-        pre = _decide(state, elapsed, model_done=False)
-        gaps = fallback_gaps(state, limits)
-        done = False
+        # a limit that is already hit ends the run without asking the model; "covered" cannot
+        # be reached before the first reflect, so this check is about limits only
+        pre = _decide(state, elapsed, reflected=False)
         if pre is None:
             prompt = render_prompt(
                 REFLECT_PROMPT,
-                need=str(limits.min_evidence),
+                need=str(limits.need(state["task"])),
                 coverage=_coverage_text(state, limits),
+                evidence=_evidence_text(state),
+                facts=_facts_block(state["companies"], deps) or "(none)",
                 log=_log_text(state),
             )
             try:
                 output, spent = call_llm(state, prompt, ReflectOutput)
                 updates.update(spent)
-                done = output.done
-                gaps = [g for g in output.gaps if g.area in {a.id for a in state["plan"]}] or gaps
+                verdicts = [
+                    Verdict(v.area, v.company, v.fiscal_year, v.answered, tuple(v.chunk_ids))
+                    for v in output.verdicts
+                ]
+                facts = {c: deps.facts_of(c) for c in state["companies"]}
+                accepted = answered_units(
+                    state["units"],
+                    verdicts,
+                    state.get("area_evidence", {}),
+                    state.get("evidence", {}),
+                    facts,
+                )
+                text_only = answered_units(
+                    state["units"],
+                    verdicts,
+                    state.get("area_evidence", {}),
+                    state.get("evidence", {}),
+                )
+                updates["by_facts"] = sorted({*state.get("by_facts", []), *accepted - text_only})
+                updates["answered"] = sorted({*state.get("answered", []), *accepted})
+                updates["verdict_notes"] = [
+                    *state.get("verdict_notes", []),
+                    *(_verdict_note(state, v, accepted) for v in verdicts),
+                ]
+                updates["reflections"] = state.get("reflections", 0) + 1
+                updates["gaps"] = [
+                    g for g in output.gaps if g.area in {a.id for a in state["plan"]}
+                ]
             except MODEL_FAILURES as error:
                 log.warning("agent_reflect_failed", error=str(error))
                 updates["llm_failures"] = state.get("llm_failures", 0) + 1
         merged = _with(state, updates)
-        reason = _decide(merged, deps.clock() - state["started_at"], model_done=done)
-        return {
-            **updates,
-            "gaps": gaps,
-            "model_done": done,
-            "stop_reason": reason.value if reason else None,
-        }
+        gaps = updates.get("gaps") or fallback_gaps(merged, _task_limits(state, limits))
+        reason = _decide(
+            merged,
+            deps.clock() - state["started_at"],
+            reflected=merged.get("reflections", 0) > 0,
+        )
+        return {**updates, "gaps": gaps, "stop_reason": reason.value if reason else None}
 
-    def _decide(state: AgentState, elapsed: float, *, model_done: bool) -> StopReason | None:
+    def _decide(state: AgentState, elapsed: float, *, reflected: bool) -> StopReason | None:
         return decide(
             units=state["units"],
             area_evidence=state.get("area_evidence", {}),
@@ -376,8 +454,10 @@ def build_graph(deps: AgentDeps) -> Any:
             cost_usd=state.get("cost_usd", 0.0),
             elapsed_s=elapsed,
             new_per_step=state.get("new_per_step", []),
-            model_done=model_done,
-            limits=limits,
+            answered=state.get("answered", []),
+            by_facts=state.get("by_facts", []),
+            reflected=reflected,
+            limits=_task_limits(state, limits),
         )
 
     def route(state: AgentState) -> Literal["act", "synthesize"]:
@@ -656,6 +736,9 @@ def initial_state(
         "cost_usd": 0.0,
         "started_at": now,
         "llm_failures": 0,
+        "answered": [],
+        "by_facts": [],
+        "reflections": 0,
     }
 
 
@@ -683,6 +766,12 @@ def run_agent(
         dropped=final.get("dropped", 0),
         llm_failures=final.get("llm_failures", 0),
         guard_notes=final.get("guard_notes", []),
+        verdict_notes=final.get("verdict_notes", []),
+        evidence=evidence_rows(
+            [ScoredChunk(chunk=c, score=1.0) for c in final.get("evidence", {}).values()],
+            {c.chunk_id for c in getattr(final["result"], "citations", [])},
+        ),
+        facts=_facts_block(companies, deps),
     )
 
 

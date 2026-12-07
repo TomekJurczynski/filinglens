@@ -6,6 +6,8 @@ from filinglens.agent.stop import (
     Limits,
     StopReason,
     Unit,
+    Verdict,
+    answered_units,
     count_independent,
     coverage,
     decide,
@@ -112,7 +114,8 @@ def go(**over: object) -> StopReason | None:
         "cost_usd": 0.01,
         "elapsed_s": 5.0,
         "new_per_step": [1],
-        "model_done": False,
+        "answered": [UNIT],
+        "reflected": True,
         "limits": LIMITS,
     }
     return decide(**{**args, **over})  # type: ignore[arg-type]
@@ -149,8 +152,22 @@ def test_two_steps_without_a_new_chunk_stop_it_but_one_does_not() -> None:
     assert go(new_per_step=[0]) is None  # fewer steps than the window
 
 
-def test_the_model_can_stop_early_and_nothing_else_from_it() -> None:
-    assert go(model_done=True) is StopReason.MODEL_DONE
+def test_covering_evidence_is_not_enough_without_a_verified_answer_verdict() -> None:
+    both = {"area_evidence": {"risk": ["a", "b"]}}
+    assert go(**both, answered=[]) is None  # the model has not said it answers the unit
+    assert go(**both, reflected=False) is None  # at least one reflect before stopping
+    assert go(**both) is StopReason.COVERED
+
+
+def test_an_answered_verdict_cannot_replace_the_independent_evidence() -> None:
+    assert go(answered=[UNIT]) is None  # one chunk only: covered needs both conditions
+
+
+def test_every_unit_must_be_answered_not_just_one() -> None:
+    both = [UNIT, Unit("liquidity", "walmart")]
+    evidence = {"risk": ["a", "b"], "liquidity": ["a", "b"]}
+    assert go(units=both, area_evidence=evidence, answered=[UNIT]) is None
+    assert go(units=both, area_evidence=evidence, answered=both) is StopReason.COVERED
 
 
 def test_coverage_is_reported_before_a_limit_that_is_hit_at_the_same_time() -> None:
@@ -161,6 +178,56 @@ def test_a_plan_without_units_is_never_covered() -> None:
     assert go(units=[]) is None
 
 
-@pytest.mark.parametrize("model_done", [True, False])
-def test_a_limit_wins_over_the_model_wanting_to_continue_or_to_stop(model_done: bool) -> None:
-    assert go(steps=12, model_done=model_done) is StopReason.STEPS
+def test_a_limit_ends_the_run_even_when_the_model_says_a_unit_is_not_answered() -> None:
+    assert go(steps=12, answered=[]) is StopReason.STEPS
+
+
+# --- verdicts: the code checks what the model claims -----------------------------------------
+
+
+def test_a_verdict_counts_when_it_names_a_chunk_of_the_unit_that_passed_the_gate() -> None:
+    units = [UNIT]
+    yes = Verdict("risk", "walmart", None, True, ("a",))
+    assert answered_units(units, [yes], {"risk": ["a"]}, TWO) == {UNIT}
+
+
+@pytest.mark.parametrize(
+    "verdict, area_evidence",
+    [
+        (Verdict("risk", "walmart", None, True, ("zzz",)), {"risk": ["a"]}),  # id made up
+        (Verdict("risk", "walmart", None, True, ("b",)), {"risk": ["a"]}),  # b failed the gate
+        (Verdict("risk", "walmart", None, True, ()), {"risk": ["a"]}),  # yes without an id
+        (Verdict("risk", "walmart", None, False, ("a",)), {"risk": ["a"]}),  # said no
+        (Verdict("risk", "costco", None, True, ("a",)), {"risk": ["a"]}),  # another company
+        (Verdict("liquidity", "walmart", None, True, ("a",)), {"risk": ["a"]}),  # another area
+    ],
+)
+def test_a_verdict_the_code_cannot_verify_counts_for_nothing(
+    verdict: Verdict, area_evidence: dict[str, list[str]]
+) -> None:
+    assert answered_units([UNIT], [verdict], area_evidence, TWO) == set()
+
+
+def test_the_chunk_of_another_fiscal_year_does_not_answer_a_year_unit() -> None:
+    year_unit = Unit("capex", "walmart", 2025)
+    evidence = evidence_of(chunk("new", year=2026), chunk("old", year=2025))
+    claim = Verdict("capex", "walmart", 2025, True, ("new",))
+    assert answered_units([year_unit], [claim], {"capex": ["new", "old"]}, evidence) == set()
+    right = Verdict("capex", "walmart", 2025, True, ("old",))
+    assert answered_units([year_unit], [right], {"capex": ["new", "old"]}, evidence) == {year_unit}
+
+
+def test_the_facts_block_answers_a_unit_that_no_text_chunk_does() -> None:
+    year_unit = Unit("revenue", "walmart", 2026)
+    facts = {"walmart": "- revenue (Revenues), FY2026, period ended 2026-01-31: 706,413"}
+    claim = Verdict("revenue", "walmart", 2026, True, ("facts",))
+    assert answered_units([year_unit], [claim], {}, {}, facts) == {year_unit}
+    assert answered_units([year_unit], [claim], {}, {}, {"walmart": ""}) == set()  # no facts
+    other_year = {"walmart": "- revenue (Revenues), FY2025, period ended 2025-01-31: 674,538"}
+    assert answered_units([year_unit], [claim], {}, {}, other_year) == set()  # not this year
+    assert answered_units([year_unit], [claim], {}, {}) == set()  # no facts given
+
+
+def test_a_unit_answered_from_the_facts_needs_no_text_evidence_to_count_as_covered() -> None:
+    assert go(area_evidence={}, by_facts=[UNIT]) is StopReason.COVERED
+    assert go(area_evidence={}) is None
