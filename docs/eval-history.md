@@ -564,3 +564,40 @@ retrieval does not. Cost per question is 1.4 x rung 1 (two calls, about 4,800 pr
 
 The full 80 are not run. Per the pre-registered rule the outcome is recorded in ADR 0008: rung 1
 is the product and the agent stays a documented experiment.
+
+## Pre-registered: chunking hypotheses, retrieval only (decided 2026-12-07, before any run)
+
+Why: after the agent line was closed (ADR 0008) the weakest categories of the product (rung 1) are
+multi_hop (0.375 correctness) and comparison (0.31); retrieval Hit@5 for the same categories was
+0.53 and 0.50. The cheapest hypotheses are in the chunks themselves. No judge and no generation:
+retrieval metrics only (local models, no network, no cost).
+
+Variants, all with the same embedding model, chunk size 900 and overlap 120:
+
+- **baseline**: the current index.
+- **(a) table headers**: a chunk that starts inside a table after its header rows gets the header
+  rows put in front of its text. The header is the run of leading rows (at most 3, at most 300
+  characters) with no number other than a year. Stored chunk text changes (longer), so the
+  chunk text that the guard, BM25 and the reranker see contains the header; chunk ids do NOT
+  change (they come from company, document, location of the new content and the index in the
+  unit; the header is added after splitting).
+- **(b) context prefix**: the text that is EMBEDDED starts with "company | document | section".
+  The stored chunk text (quotes, guard, BM25, reranker) and the chunk ids are unchanged. The query
+  is embedded as it is.
+- **(a)+(b)**.
+
+Gold chunks: derived from the dataset quotes at evaluation time (`evals/gold.py`), so nothing is
+edited by hand and nothing is stored: with (a) the set of chunks that contain a quote is
+recomputed from the new chunk texts. Only the chunk text, not the ids, differs between variants.
+
+Metric: per-document Hit@5, MRR and Recall@5 on the 67 dev questions with evidence (`eval-retrieval
+--split dev`, ranking depth 15), in the product mode `hybrid_rerank` (the other two modes are
+reported too), overall and for multi_hop + comparison together (24 questions). The dev split only.
+
+**Acceptance rule, fixed now:** a variant is accepted only if, in `hybrid_rerank`, Hit@5 of
+multi_hop + comparison improves by >= 0.05 over the baseline AND overall Hit@5 is not worse than
+the baseline by more than 0.02. The standard error of Hit@5 is about 0.05 at this sample size,
+so a variant that clears the rule is a candidate, not proof; per-question wins and losses are
+reported next to it. If a variant clears the rule, the owner is asked before any judge run
+(budget about 1.2 USD); if none does, the chunking hypotheses are recorded as negative results and
+the code stays behind its flags (off by default).
