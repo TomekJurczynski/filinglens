@@ -401,7 +401,8 @@ noise above: correctness changed for 8 of 10 questions between runs of the same 
 | ladder rung 1 (company scopes), 80 dev questions | 1.12 |
 | ladder rung 2 (document scopes), 80 dev questions (8 cache hits) | 1.17 |
 | Haiku calibration, 45 rated answers (Sonnet: 0.59) | 0.04 |
-| **total so far (v3 era)** | **9.78** |
+| two-step agent, gate 1, 24 questions (1 cache hit) | 0.41 |
+| **total so far (v3 era)** | **10.19** |
 
 The ladder runs (rungs 1 and 2, about 1.2 each) stopped at the first judge call: the Anthropic
 credit balance was exhausted again (no money was spent on them).
@@ -539,3 +540,27 @@ too but is not the bar.
   documented experiment. ADR 0008 is written whatever the outcome.
 - Budget: judge cap 1.5 USD per command; the full 80 is not run without the owner's go after gate 1.
 - Differences of 1-2 questions are noise (see the noise study above).
+
+## Two-step agent, gate 1 (2026-12-07): the rule fails
+
+24 dev questions (16 multi_hop, 8 comparison), gpt-oss-120b, `qa_v4`, company-scope fallback,
+judge v3 (Sonnet). Generator 0.059 USD, judge 0.41 USD. Reference: rung 1 on the same 24.
+
+| | rung 1 | rung 2 | two-step |
+|---|---|---|---|
+| correctness | 0.354 | 0.396 | 0.396 |
+| binary faithfulness | 77.3% (n=22) | 61.9% (n=21) | 76.2% (n=21) |
+| refusals (of 24) | 3 | 4 | 4 |
+| generator cost per question (USD) | 0.0018 | 0.0021 | 0.0025 |
+
+Paired correctness: two-step vs rung 1 **4 wins / 3 losses / 17 ties** (needed >= 1.5 x losses, so
+at least 5 wins against 3 losses): gate 1 is **not passed**. Two-step vs rung 2: 6 / 7 / 11.
+Wins: q018 (0 to 1), q023, q057, q097 (0 to 1); losses: q061, q099 (1 to 0, a refusal), q100.
+
+How the decomposition behaved: 16 of 24 questions got 2 sub-questions, 7 got 1, 1 got 4 (mean
+1.8); the code dropped or repaired no tag and no question fell back to rung 1. The model splits
+rarely and mostly by company, so the second step rarely retrieves anything the per-company
+retrieval does not. Cost per question is 1.4 x rung 1 (two calls, about 4,800 prompt tokens).
+
+The full 80 are not run. Per the pre-registered rule the outcome is recorded in ADR 0008: rung 1
+is the product and the agent stays a documented experiment.
