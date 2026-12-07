@@ -108,6 +108,7 @@ class AgentResult:
     dropped: int
     llm_failures: int
     guard_notes: list[str] = field(default_factory=list)
+    verdict_notes: list[str] = field(default_factory=list)
     evidence: list[dict[str, Any]] = field(default_factory=list)  # what the judge reads
     facts: str = ""
 
@@ -138,6 +139,18 @@ def _coverage_text(state: AgentState, limits: Limits) -> str:
         f"- area_id `{u.area}`, company {u.company}, fiscal year {u.fiscal_year or 'any'}: "
         f"{n} of {need} independent pieces; answered: {'yes' if u in answered else 'not yet'}"
         for u, n in sorted(found.items())
+    )
+
+
+def _verdict_note(state: AgentState, verdict: Verdict, accepted: set[Unit]) -> str:
+    """One line for the record: what the model claimed and whether the code accepted it."""
+    unit = Unit(verdict.area, verdict.company, verdict.fiscal_year)
+    known = unit in set(state["units"])
+    ok = unit in accepted
+    return (
+        f"step {state.get('steps', 0)} {_unit_name(unit)} answered={verdict.answered} "
+        f"ids={list(verdict.chunk_ids)} -> {'accepted' if ok else 'rejected'}"
+        + ("" if known else " (no such unit)")
     )
 
 
@@ -386,6 +399,7 @@ def build_graph(deps: AgentDeps) -> Any:
                 need=str(limits.need(state["task"])),
                 coverage=_coverage_text(state, limits),
                 evidence=_evidence_text(state),
+                facts=_facts_block(state["companies"], deps) or "(none)",
                 log=_log_text(state),
             )
             try:
@@ -395,13 +409,26 @@ def build_graph(deps: AgentDeps) -> Any:
                     Verdict(v.area, v.company, v.fiscal_year, v.answered, tuple(v.chunk_ids))
                     for v in output.verdicts
                 ]
+                facts = {c: deps.facts_of(c) for c in state["companies"]}
                 accepted = answered_units(
                     state["units"],
                     verdicts,
                     state.get("area_evidence", {}),
                     state.get("evidence", {}),
+                    facts,
                 )
+                text_only = answered_units(
+                    state["units"],
+                    verdicts,
+                    state.get("area_evidence", {}),
+                    state.get("evidence", {}),
+                )
+                updates["by_facts"] = sorted({*state.get("by_facts", []), *accepted - text_only})
                 updates["answered"] = sorted({*state.get("answered", []), *accepted})
+                updates["verdict_notes"] = [
+                    *state.get("verdict_notes", []),
+                    *(_verdict_note(state, v, accepted) for v in verdicts),
+                ]
                 updates["reflections"] = state.get("reflections", 0) + 1
                 updates["gaps"] = [
                     g for g in output.gaps if g.area in {a.id for a in state["plan"]}
@@ -428,6 +455,7 @@ def build_graph(deps: AgentDeps) -> Any:
             elapsed_s=elapsed,
             new_per_step=state.get("new_per_step", []),
             answered=state.get("answered", []),
+            by_facts=state.get("by_facts", []),
             reflected=reflected,
             limits=_task_limits(state, limits),
         )
@@ -709,6 +737,7 @@ def initial_state(
         "started_at": now,
         "llm_failures": 0,
         "answered": [],
+        "by_facts": [],
         "reflections": 0,
     }
 
@@ -737,6 +766,7 @@ def run_agent(
         dropped=final.get("dropped", 0),
         llm_failures=final.get("llm_failures", 0),
         guard_notes=final.get("guard_notes", []),
+        verdict_notes=final.get("verdict_notes", []),
         evidence=evidence_rows(
             [ScoredChunk(chunk=c, score=1.0) for c in final.get("evidence", {}).values()],
             {c.chunk_id for c in getattr(final["result"], "citations", [])},

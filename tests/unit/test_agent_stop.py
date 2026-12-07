@@ -215,3 +215,19 @@ def test_the_chunk_of_another_fiscal_year_does_not_answer_a_year_unit() -> None:
     assert answered_units([year_unit], [claim], {"capex": ["new", "old"]}, evidence) == set()
     right = Verdict("capex", "walmart", 2025, True, ("old",))
     assert answered_units([year_unit], [right], {"capex": ["new", "old"]}, evidence) == {year_unit}
+
+
+def test_the_facts_block_answers_a_unit_that_no_text_chunk_does() -> None:
+    year_unit = Unit("revenue", "walmart", 2026)
+    facts = {"walmart": "- revenue (Revenues), FY2026, period ended 2026-01-31: 706,413"}
+    claim = Verdict("revenue", "walmart", 2026, True, ("facts",))
+    assert answered_units([year_unit], [claim], {}, {}, facts) == {year_unit}
+    assert answered_units([year_unit], [claim], {}, {}, {"walmart": ""}) == set()  # no facts
+    other_year = {"walmart": "- revenue (Revenues), FY2025, period ended 2025-01-31: 674,538"}
+    assert answered_units([year_unit], [claim], {}, {}, other_year) == set()  # not this year
+    assert answered_units([year_unit], [claim], {}, {}) == set()  # no facts given
+
+
+def test_a_unit_answered_from_the_facts_needs_no_text_evidence_to_count_as_covered() -> None:
+    assert go(area_evidence={}, by_facts=[UNIT]) is StopReason.COVERED
+    assert go(area_evidence={}) is None

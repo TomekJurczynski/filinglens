@@ -116,6 +116,12 @@ def coverage(
     return {u: count_independent(unit_evidence(u, area_evidence, evidence)) for u in units}
 
 
+def facts_cover(unit: Unit, facts: Mapping[str, str]) -> bool:
+    """The company has a facts block with lines for the unit's fiscal year (when it names one)."""
+    text = facts.get(unit.company, "")
+    return bool(text) and (unit.fiscal_year is None or f"FY{unit.fiscal_year}" in text)
+
+
 @dataclass(frozen=True)
 class Verdict:
     """What the model said in `reflect` about one unit: does its evidence answer it, and which
@@ -128,21 +134,30 @@ class Verdict:
     chunk_ids: tuple[str, ...]
 
 
+FACTS_ID = "facts"  # the XBRL facts block can answer a unit (it is citable, ADR 0007)
+
+
 def answered_units(
     units: Sequence[Unit],
     verdicts: Sequence[Verdict],
     area_evidence: Mapping[str, Sequence[str]],
     evidence: Mapping[str, Chunk],
+    facts: Mapping[str, str] | None = None,
 ) -> set[Unit]:
     """The units whose "answered" verdict the code accepts.
 
     A verdict counts when it says yes and names at least one chunk that (1) exists in the
     evidence, (2) passed the relevance gate for the unit's area (is in `area_evidence`) and
     (3) belongs to the unit's company and fiscal year. Chunk ids the model made up, or took from
-    another area, company or year, are ignored; a yes without a valid id counts for nothing."""
+    another area, company or year, are ignored; a yes without a valid id counts for nothing.
+
+    The id `facts` is valid when the company has a facts block (`facts`: company -> its text) that
+    has lines for the unit's fiscal year; XBRL figures can answer a unit no text chunk does."""
     accepted: set[Unit] = set()
     for unit in units:
         allowed = {c.chunk_id for c in unit_evidence(unit, area_evidence, evidence)}
+        if facts_cover(unit, facts or {}):
+            allowed.add(FACTS_ID)
         for v in verdicts:
             if (
                 v.answered
@@ -166,13 +181,15 @@ def decide(
     answered: Collection[Unit],
     reflected: bool,
     limits: Limits,
+    by_facts: Collection[Unit] = (),
 ) -> StopReason | None:
-    """Should the agent stop now? `None` means go on. See the module text for the order."""
+    """Should the agent stop now? `None` means go on. See the module text for the order.
+    `by_facts` lists the units answered from the facts block; that counts as their evidence."""
     found = coverage(units, area_evidence, evidence)
     if (
         units
         and reflected
-        and all(n >= limits.min_evidence for n in found.values())
+        and all(n >= limits.min_evidence or u in by_facts for u, n in found.items())
         and all(u in answered for u in units)
     ):
         return StopReason.COVERED

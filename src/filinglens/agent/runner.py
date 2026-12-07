@@ -73,6 +73,7 @@ def summary_row(record: QARecord, result: AgentResult) -> dict[str, Any]:
         "llm_failures": result.llm_failures,
         "refused": getattr(answer, "insufficient_evidence", None),
         "guard_notes": result.guard_notes,
+        "verdict_notes": result.verdict_notes,
         "answer": getattr(answer, "answer", ""),
         "cited": [f"{c.source_label} | {c.quote}" for c in getattr(answer, "citations", [])],
         "evidence": result.evidence,

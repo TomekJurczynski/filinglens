@@ -83,6 +83,8 @@ class AgentState(TypedDict, total=False):
     model: str
     started_at: float
     answered: list[Unit]  # units whose verdict the code accepted (never revoked)
+    verdict_notes: list[str]  # the model's verdicts and whether the code accepted them
+    by_facts: list[Unit]  # answered units whose evidence is the facts block, not a text chunk
     reflections: int  # how many times reflect got a usable answer from the model
     stop_reason: str | None
     llm_failures: int
