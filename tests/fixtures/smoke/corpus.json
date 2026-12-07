@@ -1,0 +1,486 @@
+{
+ "chunks": [
+  {
+   "chunk_id": "ap0001",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: depend on a limited number of suppliers for key components. Additionally, the loss of a sole source vendor could halt production."
+  },
+  {
+   "chunk_id": "ap0002",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of inventory shrink: changes in inventory shrink affected devices and services results during the year, as suppliers did in prior periods."
+  },
+  {
+   "chunk_id": "ap0003",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: a breach of our information systems could expose customer data. Additionally, ransomware attacks have increased in frequency."
+  },
+  {
+   "chunk_id": "ap0004",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of real estate leases: changes in real estate leases affected devices and services results during the year, as cyber did in prior periods."
+  },
+  {
+   "chunk_id": "ap0005",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: we are party to class action lawsuits alleging wage violations. Additionally, an adverse verdict could require significant payments."
+  },
+  {
+   "chunk_id": "ap0006",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of data privacy regulation: changes in data privacy regulation affected devices and services results during the year, as litigation did in prior periods."
+  },
+  {
+   "chunk_id": "ap0007",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: a stronger dollar reduces the value of foreign earnings. Additionally, we do not hedge all currency exposures."
+  },
+  {
+   "chunk_id": "ap0008",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of interest rates: changes in interest rates affected devices and services results during the year, as currency did in prior periods."
+  },
+  {
+   "chunk_id": "ap0009",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: new import tariffs raise the cost of merchandise. Additionally, trade restrictions with China could disrupt sourcing."
+  },
+  {
+   "chunk_id": "ap0010",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of inventory shrink: changes in inventory shrink affected devices and services results during the year, as tariffs did in prior periods."
+  },
+  {
+   "chunk_id": "ap0011",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: wage inflation and labor shortages increase operating costs. Additionally, unionization efforts could affect store staffing."
+  },
+  {
+   "chunk_id": "ap0012",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of real estate leases: changes in real estate leases affected devices and services results during the year, as labor did in prior periods."
+  },
+  {
+   "chunk_id": "ap0013",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: severe weather and climate change may damage facilities. Additionally, regulation of emissions could increase compliance costs."
+  },
+  {
+   "chunk_id": "ap0014",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of data privacy regulation: changes in data privacy regulation affected devices and services results during the year, as climate did in prior periods."
+  },
+  {
+   "chunk_id": "ap0015",
+   "company": "apple",
+   "section": "Item 1A",
+   "text": "Apple devices and services: we face intense competition from online retailers. Additionally, price pressure from discounters may reduce margins."
+  },
+  {
+   "chunk_id": "ap0016",
+   "company": "apple",
+   "section": "Item 7",
+   "text": "Apple management discussion of interest rates: changes in interest rates affected devices and services results during the year, as competition did in prior periods."
+  },
+  {
+   "chunk_id": "wa0017",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: depend on a limited number of suppliers for key components. Additionally, the loss of a sole source vendor could halt production."
+  },
+  {
+   "chunk_id": "wa0018",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of inventory shrink: changes in inventory shrink affected stores and e-commerce results during the year, as suppliers did in prior periods."
+  },
+  {
+   "chunk_id": "wa0019",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: a breach of our information systems could expose customer data. Additionally, ransomware attacks have increased in frequency."
+  },
+  {
+   "chunk_id": "wa0020",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of real estate leases: changes in real estate leases affected stores and e-commerce results during the year, as cyber did in prior periods."
+  },
+  {
+   "chunk_id": "wa0021",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: we are party to class action lawsuits alleging wage violations. Additionally, an adverse verdict could require significant payments."
+  },
+  {
+   "chunk_id": "wa0022",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of data privacy regulation: changes in data privacy regulation affected stores and e-commerce results during the year, as litigation did in prior periods."
+  },
+  {
+   "chunk_id": "wa0023",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: a stronger dollar reduces the value of foreign earnings. Additionally, we do not hedge all currency exposures."
+  },
+  {
+   "chunk_id": "wa0024",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of interest rates: changes in interest rates affected stores and e-commerce results during the year, as currency did in prior periods."
+  },
+  {
+   "chunk_id": "wa0025",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: new import tariffs raise the cost of merchandise. Additionally, trade restrictions with China could disrupt sourcing."
+  },
+  {
+   "chunk_id": "wa0026",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of inventory shrink: changes in inventory shrink affected stores and e-commerce results during the year, as tariffs did in prior periods."
+  },
+  {
+   "chunk_id": "wa0027",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: wage inflation and labor shortages increase operating costs. Additionally, unionization efforts could affect store staffing."
+  },
+  {
+   "chunk_id": "wa0028",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of real estate leases: changes in real estate leases affected stores and e-commerce results during the year, as labor did in prior periods."
+  },
+  {
+   "chunk_id": "wa0029",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: severe weather and climate change may damage facilities. Additionally, regulation of emissions could increase compliance costs."
+  },
+  {
+   "chunk_id": "wa0030",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of data privacy regulation: changes in data privacy regulation affected stores and e-commerce results during the year, as climate did in prior periods."
+  },
+  {
+   "chunk_id": "wa0031",
+   "company": "walmart",
+   "section": "Item 1A",
+   "text": "Walmart stores and e-commerce: we face intense competition from online retailers. Additionally, price pressure from discounters may reduce margins."
+  },
+  {
+   "chunk_id": "wa0032",
+   "company": "walmart",
+   "section": "Item 7",
+   "text": "Walmart management discussion of interest rates: changes in interest rates affected stores and e-commerce results during the year, as competition did in prior periods."
+  },
+  {
+   "chunk_id": "co0033",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: depend on a limited number of suppliers for key components. Additionally, the loss of a sole source vendor could halt production."
+  },
+  {
+   "chunk_id": "co0034",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of inventory shrink: changes in inventory shrink affected membership warehouses results during the year, as suppliers did in prior periods."
+  },
+  {
+   "chunk_id": "co0035",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: a breach of our information systems could expose customer data. Additionally, ransomware attacks have increased in frequency."
+  },
+  {
+   "chunk_id": "co0036",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of real estate leases: changes in real estate leases affected membership warehouses results during the year, as cyber did in prior periods."
+  },
+  {
+   "chunk_id": "co0037",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: we are party to class action lawsuits alleging wage violations. Additionally, an adverse verdict could require significant payments."
+  },
+  {
+   "chunk_id": "co0038",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of data privacy regulation: changes in data privacy regulation affected membership warehouses results during the year, as litigation did in prior periods."
+  },
+  {
+   "chunk_id": "co0039",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: a stronger dollar reduces the value of foreign earnings. Additionally, we do not hedge all currency exposures."
+  },
+  {
+   "chunk_id": "co0040",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of interest rates: changes in interest rates affected membership warehouses results during the year, as currency did in prior periods."
+  },
+  {
+   "chunk_id": "co0041",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: new import tariffs raise the cost of merchandise. Additionally, trade restrictions with China could disrupt sourcing."
+  },
+  {
+   "chunk_id": "co0042",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of inventory shrink: changes in inventory shrink affected membership warehouses results during the year, as tariffs did in prior periods."
+  },
+  {
+   "chunk_id": "co0043",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: wage inflation and labor shortages increase operating costs. Additionally, unionization efforts could affect store staffing."
+  },
+  {
+   "chunk_id": "co0044",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of real estate leases: changes in real estate leases affected membership warehouses results during the year, as labor did in prior periods."
+  },
+  {
+   "chunk_id": "co0045",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: severe weather and climate change may damage facilities. Additionally, regulation of emissions could increase compliance costs."
+  },
+  {
+   "chunk_id": "co0046",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of data privacy regulation: changes in data privacy regulation affected membership warehouses results during the year, as climate did in prior periods."
+  },
+  {
+   "chunk_id": "co0047",
+   "company": "costco",
+   "section": "Item 1A",
+   "text": "Costco membership warehouses: we face intense competition from online retailers. Additionally, price pressure from discounters may reduce margins."
+  },
+  {
+   "chunk_id": "co0048",
+   "company": "costco",
+   "section": "Item 7",
+   "text": "Costco management discussion of interest rates: changes in interest rates affected membership warehouses results during the year, as competition did in prior periods."
+  }
+ ],
+ "questions": [
+  {
+   "id": "apple-suppliers",
+   "company": "apple",
+   "question": "what happens if a sole source vendor is lost for Apple",
+   "gold": [
+    "ap0001"
+   ]
+  },
+  {
+   "id": "apple-cyber",
+   "company": "apple",
+   "question": "risk of ransomware and data breaches for Apple",
+   "gold": [
+    "ap0003"
+   ]
+  },
+  {
+   "id": "apple-litigation",
+   "company": "apple",
+   "question": "pending class action lawsuits for Apple",
+   "gold": [
+    "ap0005"
+   ]
+  },
+  {
+   "id": "apple-currency",
+   "company": "apple",
+   "question": "foreign exchange rate exposure for Apple",
+   "gold": [
+    "ap0007"
+   ]
+  },
+  {
+   "id": "apple-tariffs",
+   "company": "apple",
+   "question": "impact of import duties on costs for Apple",
+   "gold": [
+    "ap0009"
+   ]
+  },
+  {
+   "id": "apple-labor",
+   "company": "apple",
+   "question": "labor costs and staffing shortages for Apple",
+   "gold": [
+    "ap0011"
+   ]
+  },
+  {
+   "id": "apple-climate",
+   "company": "apple",
+   "question": "climate change physical risks for Apple",
+   "gold": [
+    "ap0013"
+   ]
+  },
+  {
+   "id": "apple-competition",
+   "company": "apple",
+   "question": "competitive pressure on pricing for Apple",
+   "gold": [
+    "ap0015"
+   ]
+  },
+  {
+   "id": "walmart-suppliers",
+   "company": "walmart",
+   "question": "what happens if a sole source vendor is lost for Walmart",
+   "gold": [
+    "wa0017"
+   ]
+  },
+  {
+   "id": "walmart-cyber",
+   "company": "walmart",
+   "question": "risk of ransomware and data breaches for Walmart",
+   "gold": [
+    "wa0019"
+   ]
+  },
+  {
+   "id": "walmart-litigation",
+   "company": "walmart",
+   "question": "pending class action lawsuits for Walmart",
+   "gold": [
+    "wa0021"
+   ]
+  },
+  {
+   "id": "walmart-currency",
+   "company": "walmart",
+   "question": "foreign exchange rate exposure for Walmart",
+   "gold": [
+    "wa0023"
+   ]
+  },
+  {
+   "id": "walmart-tariffs",
+   "company": "walmart",
+   "question": "impact of import duties on costs for Walmart",
+   "gold": [
+    "wa0025"
+   ]
+  },
+  {
+   "id": "walmart-labor",
+   "company": "walmart",
+   "question": "labor costs and staffing shortages for Walmart",
+   "gold": [
+    "wa0027"
+   ]
+  },
+  {
+   "id": "walmart-climate",
+   "company": "walmart",
+   "question": "climate change physical risks for Walmart",
+   "gold": [
+    "wa0029"
+   ]
+  },
+  {
+   "id": "walmart-competition",
+   "company": "walmart",
+   "question": "competitive pressure on pricing for Walmart",
+   "gold": [
+    "wa0031"
+   ]
+  },
+  {
+   "id": "costco-suppliers",
+   "company": "costco",
+   "question": "what happens if a sole source vendor is lost for Costco",
+   "gold": [
+    "co0033"
+   ]
+  },
+  {
+   "id": "costco-cyber",
+   "company": "costco",
+   "question": "risk of ransomware and data breaches for Costco",
+   "gold": [
+    "co0035"
+   ]
+  },
+  {
+   "id": "costco-litigation",
+   "company": "costco",
+   "question": "pending class action lawsuits for Costco",
+   "gold": [
+    "co0037"
+   ]
+  },
+  {
+   "id": "costco-currency",
+   "company": "costco",
+   "question": "foreign exchange rate exposure for Costco",
+   "gold": [
+    "co0039"
+   ]
+  },
+  {
+   "id": "costco-tariffs",
+   "company": "costco",
+   "question": "impact of import duties on costs for Costco",
+   "gold": [
+    "co0041"
+   ]
+  },
+  {
+   "id": "costco-labor",
+   "company": "costco",
+   "question": "labor costs and staffing shortages for Costco",
+   "gold": [
+    "co0043"
+   ]
+  },
+  {
+   "id": "costco-climate",
+   "company": "costco",
+   "question": "climate change physical risks for Costco",
+   "gold": [
+    "co0045"
+   ]
+  },
+  {
+   "id": "costco-competition",
+   "company": "costco",
+   "question": "competitive pressure on pricing for Costco",
+   "gold": [
+    "co0047"
+   ]
+  }
+ ]
+}

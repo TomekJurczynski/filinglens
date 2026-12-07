@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-all api ingest eval eval-compare reindex up down
+.PHONY: install lint type test smoke test-all api ingest eval eval-compare reindex up down
 
 PYTEST_FAST = -m "not e2e and not llm"
 
@@ -15,6 +15,9 @@ type:
 
 test:
 	uv run pytest $(PYTEST_FAST)
+
+smoke:
+	uv run python scripts/retrieval_smoke.py
 
 test-all:
 	uv run pytest
