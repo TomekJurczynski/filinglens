@@ -4,7 +4,7 @@ import time
 from collections.abc import Sequence
 
 import structlog
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator
 
 from filinglens.core.api_schemas import Mode, RunMeta
 from filinglens.core.guards import verify_text
@@ -18,9 +18,19 @@ PROMPT_VERSION = "qa_v1"
 INSUFFICIENT = "The indexed filings do not contain enough evidence to answer this question."
 
 
+MAX_QUOTE_CHARS = 300
+
+
 class QACitation(BaseModel):
     chunk_id: str
-    quote: str = Field(max_length=300)
+    quote: str
+
+    @field_validator("quote")
+    @classmethod
+    def _cut_long_quote(cls, value: str) -> str:
+        """A model that copies a longer passage than asked is not an invalid answer: its first
+        300 characters are still a verbatim quote, and the citation guard checks them."""
+        return value[:MAX_QUOTE_CHARS]
 
 
 class QAOutput(BaseModel):

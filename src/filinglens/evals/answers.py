@@ -306,11 +306,13 @@ def answers_document(
     split: str,
     config: dict[str, Any],
     tag: str,
+    git: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """`git` is the state when the run STARTED (a long run must not record a later commit)."""
     return {
         "kind": "answers",
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "git": git_state(),
+        "git": git or git_state(),
         "tag": tag,
         "dataset": {"file": dataset.name, "sha256": dataset_sha256(dataset), "split": split},
         "config": {
