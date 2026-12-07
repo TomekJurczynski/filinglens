@@ -11,7 +11,10 @@ from typing import Any
 import litellm
 from litellm.exceptions import (
     APIConnectionError,
+    AuthenticationError,
+    BadRequestError,
     InternalServerError,
+    PermissionDeniedError,
     RateLimitError,
     ServiceUnavailableError,
     Timeout,
@@ -36,6 +39,7 @@ RETRYABLE: tuple[type[Exception], ...] = (
     InternalServerError,
     APIConnectionError,
 )
+ACCOUNT_WORDS = ("credit balance", "billing", "insufficient_quota", "quota exceeded")
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 # Groq and others say how long to wait: "Please try again in 21.87s" or "in 1m5.2s" or "in 350ms"
 _RETRY_HINT = re.compile(r"try again in (?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?", re.IGNORECASE)
@@ -73,6 +77,11 @@ class LLMUnavailableError(RuntimeError):
 
 class BudgetExceededError(RuntimeError):
     """The hard cost cap of this client was reached; no further call is made."""
+
+
+class LLMAccountError(RuntimeError):
+    """The provider refuses the account: no credit left, or the key is not accepted. Retrying
+    cannot help, so callers stop at once and keep what they have."""
 
 
 class LLMInvalidOutputError(RuntimeError):
@@ -150,12 +159,12 @@ class LiteLLMClient:
 
     @classmethod
     def judge_from_settings(
-        cls, settings: Settings, *, max_cost_usd: float | None = None
+        cls, settings: Settings, *, max_cost_usd: float | None = None, model: str = ""
     ) -> "LiteLLMClient":
         """Client for the judge model. Temperature is not sent: Claude Sonnet 5.5 rejects any
         non-default value with a 400. No fallback, so a run is never mixed across judges."""
         return cls(
-            settings.judge_model,
+            model or settings.judge_model,
             temperature=None,
             max_output_tokens=settings.llm_max_output_tokens,
             max_cost_usd=max_cost_usd,
@@ -197,13 +206,20 @@ class LiteLLMClient:
             wait=self._wait,
             reraise=False,
         )
-        return retrying(
-            self._completion,
-            model=model,
-            messages=_as_dicts(messages),
-            timeout=self.timeout_s,
-            **options,
-        )
+        try:
+            return retrying(
+                self._completion,
+                model=model,
+                messages=_as_dicts(messages),
+                timeout=self.timeout_s,
+                **options,
+            )
+        except (AuthenticationError, PermissionDeniedError) as error:
+            raise LLMAccountError(f"the provider does not accept the key: {error}") from error
+        except BadRequestError as error:
+            if any(word in str(error).lower() for word in ACCOUNT_WORDS):
+                raise LLMAccountError(f"no credit or no access: {error}") from error
+            raise
 
     def complete(self, messages: Sequence[Message], *, model: str | None = None) -> LLMResponse:
         chosen = model or self.model

@@ -243,7 +243,10 @@ def eval_answers(
     facts: Annotated[
         bool, typer.Option(help="Pass XBRL facts to the model (prompt qa_v2)")
     ] = False,
-    max_cost: Annotated[float, typer.Option(help="Hard cost cap in USD for the whole run")] = 1.0,
+    max_cost: Annotated[float, typer.Option(help="Hard cost cap of the generator in USD")] = 1.0,
+    judge_budget: Annotated[
+        float, typer.Option(help="Hard cost cap of the judge in USD (cache hits are free)")
+    ] = 1.5,
     tag: Annotated[str, typer.Option(help="Label of the run")] = "",
     out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
     final: Annotated[bool, typer.Option(help="Allow the test split (final report only)")] = False,
@@ -273,6 +276,7 @@ def eval_answers(
     import json
 
     from filinglens.api.deps import Deps
+    from filinglens.core.judge_cache import CachedJudge
     from filinglens.core.llm import LiteLLMClient
     from filinglens.evals.answers import (
         answers_document,
@@ -323,7 +327,9 @@ def eval_answers(
     generator = LiteLLMClient.from_settings(settings, max_cost_usd=max_cost)
     generator.fallback_model = ""
     judge_llm = (
-        LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost) if judge else None
+        CachedJudge(LiteLLMClient.judge_from_settings(settings, max_cost_usd=judge_budget))
+        if judge
+        else None
     )
     started_at = git_state()  # recorded in the result: the run may outlast later commits
     stamp = datetime.now().strftime("%Y-%m-%d")
@@ -344,16 +350,15 @@ def eval_answers(
     done = {r.question_id for r in previous}
     typer.echo(
         f"{len(records)} questions ({len(done)} already done), generator {generator.model}, "
-        f"cap ${max_cost:.2f}, journal {journal}"
+        f"cap ${max_cost:.2f}, judge cap ${judge_budget:.2f}, journal {journal}"
     )
 
     def show(result: "AnswerResult") -> None:
         append_result(journal, run_id, result)
         spent = generator.total_cost_usd + (judge_llm.total_cost_usd if judge_llm else 0.0)
         typer.echo(f"{result.question_id} {result.outcome or result.error[:40]} ${spent:.3f}")
-        if spent >= max_cost:  # both clients share one budget
-            generator.max_cost_usd = 0.0
 
+    stopped: list[str] = []
     fresh = run_answers(
         records,
         deps.retriever(manifest),
@@ -367,6 +372,7 @@ def eval_answers(
         skip=done,
         prompt_version=prompt or None,
         scope_fn=scope_fn,
+        stopped=stopped,
     )
     by_id = {r.question_id: r for r in [*previous, *fresh]}
     results = [by_id[r.id] for r in records if r.id in by_id]  # dataset order
@@ -385,6 +391,9 @@ def eval_answers(
             "prompt": prompt or ("qa_v2" if facts else "qa_v1"),
             "chunk_size": settings.chunk_size,
             "max_cost_usd": max_cost,
+            "judge_budget_usd": judge_budget,
+            "judge_cache_hits": judge_llm.hits if judge_llm else 0,
+            "stopped": stopped,
             "finished": len(results),
             "requested": len(records),
         },
@@ -396,6 +405,13 @@ def eval_answers(
     (out / f"{name}.json").write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
     (out / f"{name}.md").write_text(answers_markdown(document), encoding="utf-8")
     typer.echo(answers_markdown(document))
+    if stopped:
+        typer.echo(
+            f"STOPPED: {stopped[0]}. {len(results)} of {len(records)} questions are saved "
+            f"(journal {journal}). Fix the cause and resume with --resume-from {journal} "
+            f"--run-id {run_id}_b; judged answers come from the cache at no cost.",
+            err=True,
+        )
 
 
 @app.command("agent-run")
@@ -688,13 +704,15 @@ def _rejudge_deps() -> tuple[Any, Any, Any, dict[str, Any]]:
 @app.command("judge-rejudge")
 def judge_rejudge(
     sets: Annotated[str, typer.Option("--sets", help="Rating sets, comma-separated")] = ",b",
-    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.0,
+    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.5,
+    judge_model: Annotated[str, typer.Option(help="Judge model (default: JUDGE_MODEL)")] = "",
 ) -> None:
     """Judge the rated answers again with the current judge prompts, per rating set, and compare
     with the ratings. Judge calls only; the evidence of every answer is retrieved again (local).
 
     A sanity check after a judge prompt change, not a calibration: the ratings were seen when the
     prompt was written."""
+    from filinglens.core.judge_cache import CachedJudge
     from filinglens.core.llm import LiteLLMClient
     from filinglens.evals.calibration import (
         agreement,
@@ -705,8 +723,11 @@ def judge_rejudge(
     )
 
     settings, deps, manifest, records = _rejudge_deps()
-    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost)
+    judge = CachedJudge(
+        LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost, model=judge_model)
+    )
     retriever = deps.retriever(manifest)
+    stopped: list[str] = []
     for name in sets.split(","):
         label = name or "first"
         sample = read_jsonl(calibration_file("sample", name))
@@ -720,8 +741,17 @@ def judge_rejudge(
             k=settings.top_k_final,
         )
         write_jsonl(calibration_file("sample", name), with_evidence)  # the rating tool shows it
-        again, cost = rejudge([q for q in with_evidence if q["question_id"] in rated], judge)
+        again, cost = rejudge(
+            [q for q in with_evidence if q["question_id"] in rated], judge, stopped
+        )
         write_jsonl(calibration_file("rejudged", name), again)
+        if stopped:
+            typer.echo(
+                f"STOPPED: {stopped[0]}. {len(again)} of {len(rated)} answers saved; run again "
+                f"after fixing the cause (judged ones come from the cache at no cost).",
+                err=True,
+            )
+            break
         result = agreement(ratings, again)
         faithful = "n/a" if result.faithfulness is None else f"{result.faithfulness:.0%}"
         typer.echo(f"set {label}: rated {result.n}, judge cost ${cost:.3f}")
@@ -740,7 +770,8 @@ def judge_rejudge(
 def rejudge_run(
     run: Annotated[Path, typer.Option(help="Result file of an answers run")],
     tag: Annotated[str, typer.Option(help="Tag of the new result file")],
-    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.0,
+    max_cost: Annotated[float, typer.Option(help="Judge cost cap in USD")] = 1.5,
+    judge_model: Annotated[str, typer.Option(help="Judge model (default: JUDGE_MODEL)")] = "",
     out: Annotated[Path, typer.Option(help="Folder for the result files")] = Path("evals/results"),
 ) -> None:
     """Judge the answers of a finished run again with the current judge prompts. COSTS MONEY.
@@ -749,6 +780,7 @@ def rejudge_run(
     quote that is no longer found is reported). Writes a new result file."""
     import json
 
+    from filinglens.core.judge_cache import CachedJudge
     from filinglens.core.llm import LiteLLMClient
     from filinglens.evals.answers import answers_document, answers_markdown, result_from_dict
     from filinglens.evals.calibration import attach_evidence, rejudge
@@ -757,7 +789,9 @@ def rejudge_run(
     settings, deps, manifest, records = _rejudge_deps()
     document = json.loads(run.read_text(encoding="utf-8"))
     config = document["config"]
-    judge = LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost)
+    judge = CachedJudge(
+        LiteLLMClient.judge_from_settings(settings, max_cost_usd=max_cost, model=judge_model)
+    )
     rows = [q for q in document["questions"] if not q["error"]]
     rows, stale = attach_evidence(
         rows,
@@ -768,7 +802,15 @@ def rejudge_run(
     )
     if stale:
         typer.echo(f"evidence not exactly as at the run (cited quote missing): {stale}")
-    judged, cost = rejudge(rows, judge)
+    stopped: list[str] = []
+    judged, cost = rejudge(rows, judge, stopped)
+    if stopped:
+        typer.echo(
+            f"STOPPED: {stopped[0]}. {len(judged)} of {len(rows)} answers judged and cached; "
+            f"no result file written. Run again after fixing the cause: cached ones cost nothing.",
+            err=True,
+        )
+        raise typer.Exit(code=3)
     by_id = {r["question_id"]: r for r in judged}
     results = [result_from_dict(by_id.get(q["question_id"], q)) for q in document["questions"]]
     new = answers_document(

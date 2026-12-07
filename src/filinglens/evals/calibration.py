@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from filinglens.core.interfaces import LLMClient, Retriever
+from filinglens.core.llm import BudgetExceededError, LLMAccountError
 from filinglens.core.qa import INSUFFICIENT
 from filinglens.evals.dataset import QARecord
 from filinglens.evals.evidence import rebuild_evidence
@@ -156,7 +157,9 @@ def attach_evidence(
 
 
 def rejudge(
-    sample: Sequence[dict[str, Any]], judge: LLMClient
+    sample: Sequence[dict[str, Any]],
+    judge: LLMClient,
+    stopped: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], float]:
     """Judge the stored answers again with the current judge prompts (judge calls only).
 
@@ -165,22 +168,28 @@ def rejudge(
     out: list[dict[str, Any]] = []
     cost = 0.0
     for q in sample:
-        correct = judge_correctness(
-            judge, question=q["question"], reference=q["reference"], answer=q["answer"]
-        )
-        row = {**q, "correctness": correct.score, "correctness_detail": correct.detail}
-        cost += correct.cost_usd
-        row["faithfulness"], row["faithfulness_detail"], row["interpretations"] = None, "", 0
-        if needs_faithfulness(q):
-            faithful = judge_faithfulness(
-                judge,
-                question=q["question"],
-                answer=q["answer"],
-                evidence=q["evidence"],
-                facts=q.get("facts", ""),
+        try:
+            correct = judge_correctness(
+                judge, question=q["question"], reference=q["reference"], answer=q["answer"]
             )
-            row["faithfulness"], row["faithfulness_detail"] = faithful.score, faithful.detail
-            row["interpretations"] = faithful.interpretations
-            cost += faithful.cost_usd
+            row = {**q, "correctness": correct.score, "correctness_detail": correct.detail}
+            cost += correct.cost_usd
+            row["faithfulness"], row["faithfulness_detail"], row["interpretations"] = None, "", 0
+            if needs_faithfulness(q):
+                faithful = judge_faithfulness(
+                    judge,
+                    question=q["question"],
+                    answer=q["answer"],
+                    evidence=q["evidence"],
+                    facts=q.get("facts", ""),
+                )
+                row["faithfulness"], row["faithfulness_detail"] = faithful.score, faithful.detail
+                row["interpretations"] = faithful.interpretations
+                cost += faithful.cost_usd
+        except (BudgetExceededError, LLMAccountError) as error:
+            # what was judged stays in the cache, so a re-run resumes at no cost
+            if stopped is not None:
+                stopped.append(f"{type(error).__name__}: {str(error)[:200]}")
+            break
         out.append(row)
     return out, cost

@@ -180,6 +180,11 @@ fresh answers from run B.
 
 ## Runs A and B on dev (2026-12-07): new number rule and qa_v3
 
+> **Oracle scoping.** Runs A and B (and the qa_v4 baseline further down) retrieved with the
+> `periods` recorded in the dataset, i.e. the system was told which documents to read. Their
+> numbers are an upper bound for what retrieval scoping can give; the ladder (company and document
+> scopes derived from the question text) measures the realistic level.
+
 Judged with the **v2** judge prompts. The baseline (`dev-baseline-v0-rerun`) was judged with v1,
 so correctness and faithfulness of the baseline column are NOT comparable with A and B; only A
 against B is a like-for-like comparison. Re-judging the 80 baseline answers with v2 (judge calls
@@ -279,6 +284,8 @@ hallucinations. The owner decided to keep qa_v3. The metric is reported both way
 on the unanswerable questions.
 
 ### Judge v3: re-judging the 45 rated answers and re-scoring the runs (2026-12-07)
+
+> Re-scored runs A and B use oracle scopes too (see the note under "Runs A and B").
 
 **Agreement with the owner's ratings** (judge v3, evidence re-retrieved; cost 0.37 + 0.22 USD).
 These 45 answers were used to tune the prompt, so this is a sanity check, not an independent
