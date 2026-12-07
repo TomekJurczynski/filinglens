@@ -1,0 +1,111 @@
+"""LLM judges and the two metrics that need no judge (docs/01, section 9.2).
+
+faithfulness      share of the answer's claims that the retrieved excerpts support
+correctness       0 / 0.5 / 1 against the reference answer
+refusal accuracy  the system refused exactly when the question is not answerable (no LLM)
+citation validity share of the model's citations that passed the citation guard (no LLM)
+
+The judge model must come from another family than the generator and is called without
+temperature (see LiteLLMClient.judge_from_settings). Judge prompts are versioned files.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from filinglens.core.interfaces import LLMClient, Message
+from filinglens.core.prompts import render_prompt
+
+FAITHFULNESS_PROMPT = "judge_faithfulness_v1"
+CORRECTNESS_PROMPT = "judge_correctness_v1"
+ALLOWED_SCORES = (0.0, 0.5, 1.0)
+
+
+class Claim(BaseModel):
+    claim: str
+    supported: bool
+
+
+class FaithfulnessVerdict(BaseModel):
+    claims: list[Claim]
+
+
+class CorrectnessVerdict(BaseModel):
+    rationale: str = ""
+    score: float = Field(description="0, 0.5 or 1")
+
+    @field_validator("score")
+    @classmethod
+    def _allowed(cls, value: float) -> float:
+        if value not in ALLOWED_SCORES:
+            raise ValueError(f"score must be 0, 0.5 or 1, got {value}")
+        return value
+
+
+@dataclass(frozen=True)
+class Judged:
+    """A judge score (None when it does not apply) with the verdict text and the cost."""
+
+    score: float | None
+    detail: str
+    cost_usd: float
+
+
+def _clean(text: str) -> str:
+    """Keep model output from closing the tag it is placed in."""
+    for tag in ("answer", "question", "reference", "document"):
+        text = text.replace(f"</{tag}", f"&lt;/{tag}").replace(f"<{tag}", f"&lt;{tag}")
+    return text
+
+
+def judge_faithfulness(llm: LLMClient, *, question: str, answer: str, documents: str) -> Judged:
+    """`documents` is the context exactly as the generator saw it (format_documents)."""
+    prompt = render_prompt(
+        FAITHFULNESS_PROMPT, question=_clean(question), answer=_clean(answer), documents=documents
+    )
+    verdict, response = llm.complete_structured(
+        [Message(role="user", content=prompt)], FaithfulnessVerdict
+    )
+    if not verdict.claims:
+        return Judged(None, "no factual claims", response.cost_usd)
+    unsupported = [c.claim for c in verdict.claims if not c.supported]
+    score = 1 - len(unsupported) / len(verdict.claims)
+    detail = "; ".join(unsupported) if unsupported else "all claims supported"
+    return Judged(score, detail, response.cost_usd)
+
+
+def judge_correctness(llm: LLMClient, *, question: str, reference: str, answer: str) -> Judged:
+    prompt = render_prompt(
+        CORRECTNESS_PROMPT,
+        question=_clean(question),
+        reference=_clean(reference),
+        answer=_clean(answer),
+    )
+    verdict, response = llm.complete_structured(
+        [Message(role="user", content=prompt)], CorrectnessVerdict
+    )
+    return Judged(verdict.score, verdict.rationale, response.cost_usd)
+
+
+Outcome = Literal["correct_answer", "correct_refusal", "wrong_refusal", "wrong_answer"]
+
+
+def refusal_outcome(*, answerable: bool, refused: bool) -> Outcome:
+    """What the system did compared with what it should have done."""
+    if answerable:
+        return "wrong_refusal" if refused else "correct_answer"
+    return "correct_refusal" if refused else "wrong_answer"
+
+
+def refusal_correct(*, answerable: bool, refused: bool) -> bool:
+    return refusal_outcome(answerable=answerable, refused=refused) in (
+        "correct_answer",
+        "correct_refusal",
+    )
+
+
+def citation_validity(kept: int, dropped: int) -> float | None:
+    """Share of the model's citations that passed the guard; None when it gave none."""
+    total = kept + dropped
+    return None if total == 0 else kept / total
