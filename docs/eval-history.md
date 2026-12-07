@@ -648,7 +648,7 @@ without the prefix (gap between off-topic questions, 0.48-0.56, and on-topic one
 prefix changes the cosine distribution. `scripts/relevance_distribution.py` computes the best
 vector cosine (per company, as the product retrieves, `hybrid_rerank`, k=6, maximum over the
 question's companies) for three groups, on the production index and on the (b) index:
-12 fixed off-topic questions (listed in the script, written before the measurement), the 79
+12 fixed off-topic questions (listed in the script, written before the measurement), the 67
 answerable dev questions and the 13 on-topic unanswerable dev questions of qa_v1. Rule:
 
 - 0.63 is kept if on the (b) index every off-topic question is below 0.63 and every answerable

@@ -17,6 +17,7 @@ import os
 import statistics
 import sys
 from pathlib import Path
+from typing import Any
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
@@ -57,7 +58,7 @@ def main() -> None:
             for c in (companies or indexed)
         )
 
-    rows = [
+    rows: list[dict[str, Any]] = [
         {"group": "off_topic", "id": f"off{i:02d}", "cosine": best(q, c)}
         for i, (q, c) in enumerate(OFF_TOPIC)
     ]
