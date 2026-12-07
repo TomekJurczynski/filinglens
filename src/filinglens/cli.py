@@ -383,6 +383,7 @@ def agent_run(
     companies: Annotated[str, typer.Option(help="Companies of the question, comma-separated")] = "",
     subset: Annotated[int, typer.Option(help="Run N stratified dev questions (COSTS MONEY)")] = 0,
     max_cost: Annotated[float, typer.Option(help="Cost cap of one run in USD")] = 0.0,
+    judge: Annotated[bool, typer.Option(help="Judge the subset answers too (COSTS MONEY)")] = False,
     out: Annotated[Path, typer.Option(help="JSON file for the subset run")] = Path(
         "evals/agent/agent_inspection.json"
     ),
@@ -437,8 +438,8 @@ def agent_run(
             f"${result.cost_usd:.4f}, coverage {result.coverage}"
         )
         typer.echo(f"best cosines {result.best_scores}, llm failures {result.llm_failures}")
-        for entry in result.log:
-            typer.echo(f"log: {entry}")
+        for note in result.guard_notes:
+            typer.echo(f"guard: {note}")
     elif ask:
         names = [c.strip() for c in companies.split(",") if c.strip()] or sorted(manifest.companies)
         result = run_agent(agent_deps(), "question", names, ask)
@@ -458,6 +459,15 @@ def agent_run(
                 f"{record.id} ({record.category}) {result.stop_reason} steps={result.steps} "
                 f"${result.cost_usd:.4f}"
             )
+        if judge:
+            from filinglens.evals.calibration import rejudge
+
+            judged, judge_cost = rejudge(rows, LiteLLMClient.judge_from_settings(settings))
+            rows = [
+                {**r, **{k: j[k] for k in ("correctness", "faithfulness")}}
+                for r, j in zip(rows, judged, strict=True)
+            ]
+            typer.echo(f"judge cost ${judge_cost:.4f}")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(dump(rows), encoding="utf-8")
         typer.echo(distribution(rows))

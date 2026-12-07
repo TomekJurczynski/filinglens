@@ -46,7 +46,7 @@ from filinglens.baseline.report import (
     _executive_summary,
     to_finding,
 )
-from filinglens.core.guards import guard_findings, verify_text
+from filinglens.core.guards import GuardResult, guard_findings, verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message
 from filinglens.core.llm import LLMInvalidOutputError, LLMUnavailableError
 from filinglens.core.prompts import render_prompt
@@ -67,6 +67,7 @@ REFLECT_PROMPT = "agent_reflect_v1"
 REPORT_PROMPT = "report_v1"
 QA_PROMPT = "qa_v3"
 MAX_CALLS_PER_STEP = 3
+PLAN_ATTEMPTS = 2
 MAX_SYNTHESIS_CHUNKS = 10
 MODEL_FAILURES = (LLMUnavailableError, LLMInvalidOutputError)
 
@@ -95,6 +96,7 @@ class AgentResult:
     best_scores: list[float]  # best vector cosine of every counted or rejected search
     dropped: int
     llm_failures: int
+    guard_notes: list[str] = field(default_factory=list)
 
 
 def _spend(state: AgentState, response: LLMResponse) -> dict[str, Any]:
@@ -208,13 +210,22 @@ def build_graph(deps: AgentDeps) -> Any:
                 years="; ".join(f"{c}: {y}" for c, y in years.items()),
                 question=state["question"].replace("</question", "&lt;/question"),
             )
-            try:
-                output, spent = call_llm(state, prompt, PlanOutput)
-                updates.update(spent)
-                areas = _clean_plan(output.areas, companies)
-            except MODEL_FAILURES as error:
-                log.warning("agent_plan_failed", error=str(error))
-                updates["llm_failures"] = state.get("llm_failures", 0) + 1
+            planned: list[PlanArea] | None = None
+            for attempt in range(PLAN_ATTEMPTS):  # one retry: a bad plan costs the whole run
+                try:
+                    output, spent = call_llm(_with(state, updates), prompt, PlanOutput)
+                    updates.update(spent)
+                    planned = _clean_plan(output.areas, companies) or None
+                except MODEL_FAILURES as error:
+                    log.warning("agent_plan_failed", attempt=attempt, error=str(error))
+                    updates["llm_failures"] = (
+                        updates.get("llm_failures", state.get("llm_failures", 0)) + 1
+                    )
+                if planned:
+                    break
+            if planned:
+                areas = planned
+            else:
                 areas = [
                     PlanArea(
                         id="question",
@@ -272,7 +283,11 @@ def build_graph(deps: AgentDeps) -> Any:
                 "pending_calls": fallback,
                 "llm_failures": state.get("llm_failures", 0) + 1,
             }
-        return {**spent, "pending_calls": output.calls or fallback}
+        # the last step found nothing: the model's calls did not work, so the code's own
+        # searches (untried queries of the plan) go first
+        stuck = bool(state.get("new_per_step")) and state["new_per_step"][-1] == 0
+        calls = fallback if stuck and fallback else output.calls or fallback
+        return {**spent, "pending_calls": calls}
 
     # --- tools -----------------------------------------------------------------------------
 
@@ -428,14 +443,23 @@ def build_graph(deps: AgentDeps) -> Any:
             risks: list[Finding] = []
             growth: list[Finding] = []
             dropped = 0
+            notes: list[str] = []
+
+            def note_drop(finding: Finding, result: GuardResult[Citation]) -> None:
+                notes.append(_drop_note(finding.title, result))
+
             for _area, output in state.get("result") or []:
                 kept_r, lost_r = guard_findings(
-                    [to_finding(f, evidence) for f in output.risks], evidence, extra_sources=extra
+                    [to_finding(f, evidence) for f in output.risks],
+                    evidence,
+                    note_drop,
+                    extra,
                 )
                 kept_g, lost_g = guard_findings(
                     [to_finding(f, evidence) for f in output.growth_opportunities],
                     evidence,
-                    extra_sources=extra,
+                    note_drop,
+                    extra,
                 )
                 risks += kept_r
                 growth += kept_g
@@ -444,6 +468,8 @@ def build_graph(deps: AgentDeps) -> Any:
                 ", ".join(companies), risks, growth, evidence, deps.llm
             )
             cited = [evidence[c.chunk_id] for f in [*risks, *growth] for c in f.citations]
+            if not risks and not growth:
+                summary = _empty_report_text(state, dropped)
             report = Report(
                 company=", ".join(companies),
                 executive_summary=summary,
@@ -457,17 +483,24 @@ def build_graph(deps: AgentDeps) -> Any:
             return {
                 "result": report,
                 "dropped": dropped,
+                "guard_notes": notes,
                 "cost_usd": state.get("cost_usd", 0.0) + summary_cost,
             }
         output = state.get("result")
         answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
         dropped = 0
+        qa_notes: list[str] = []
+        if not evidence:
+            qa_notes.append("refusal: no evidence passed the relevance gate")
+        elif not isinstance(output, QAOutput):
+            qa_notes.append("refusal: the model gave no usable answer")
         if isinstance(output, QAOutput):
             checked = verify_text(
                 output.answer, output.citations, evidence, extra, state["question"]
             )
             dropped = len(checked.dropped)
             if output.insufficient_evidence:
+                qa_notes.append("refusal: the model itself said the evidence is insufficient")
                 answer = Answer(answer=output.answer, citations=[], insufficient_evidence=True)
             elif checked.ok:
                 answer = Answer(
@@ -483,7 +516,9 @@ def build_graph(deps: AgentDeps) -> Any:
                     insufficient_evidence=False,
                     periods=periods_of([evidence[c.chunk_id] for c in checked.kept]),
                 )
-        return {"result": answer, "dropped": dropped}
+            else:
+                qa_notes.append("refusal by the guard: " + _drop_note("answer", checked))
+        return {"result": answer, "dropped": dropped, "guard_notes": qa_notes}
 
     # --- the graph -------------------------------------------------------------------------
 
@@ -505,6 +540,31 @@ def build_graph(deps: AgentDeps) -> Any:
 
 
 # --- helpers used by the nodes -------------------------------------------------------------------
+
+
+def _drop_note(title: str, result: GuardResult[Any]) -> str:
+    """One line for the log: which citation checks and numbers made the guard drop `title`."""
+    reasons = [f"{d.reason.value} [{d.chunk_id}]" for d in result.dropped]
+    if not result.kept and not result.dropped:
+        reasons.append("no citation given")
+    if result.unsupported_numbers:
+        reasons.append(f"unsupported numbers {result.unsupported_numbers}")
+    return f"{title[:70]}: " + "; ".join(reasons or ["no valid citation"])
+
+
+def _empty_report_text(state: AgentState, dropped: int) -> str:
+    """Say plainly why a report has no findings instead of a bland sentence."""
+    company = ", ".join(state["companies"])
+    if not state.get("evidence"):
+        why = "no relevant evidence was found in the indexed filings"
+    elif dropped:
+        why = f"{dropped} drafted findings were removed because their citations did not verify"
+    else:
+        why = "the evidence that was found produced no finding"
+    failures = state.get("llm_failures", 0)
+    extra = f" The model failed {failures} time(s) during the run." if failures else ""
+    reason = state.get("stop_reason") or "unknown"
+    return f"No report for {company}: {why}. The run stopped with '{reason}'.{extra}"
 
 
 def _passes_gate(result: ToolResult, limits: Limits) -> bool:
@@ -616,6 +676,7 @@ def run_agent(
         best_scores=[e.best_score for e in final.get("log", []) if e.best_score is not None],
         dropped=final.get("dropped", 0),
         llm_failures=final.get("llm_failures", 0),
+        guard_notes=final.get("guard_notes", []),
     )
 
 
