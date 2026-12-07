@@ -54,7 +54,7 @@ class FakeCompletion:
             usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
         )
 
-    def cost_of(self, _response: object) -> float:
+    def cost_of(self, _model: str, _prompt: int, _completion: int) -> float:
         return self.cost
 
 
