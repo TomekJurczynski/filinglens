@@ -167,9 +167,15 @@ def check_citation(citation: Cited, evidence: Mapping[str, Chunk]) -> DropReason
 
 
 def verify_text[C: Cited](
-    text: str, citations: Sequence[C], evidence: Mapping[str, Chunk]
+    text: str,
+    citations: Sequence[C],
+    evidence: Mapping[str, Chunk],
+    extra_sources: Sequence[Chunk] = (),
 ) -> GuardResult[C]:
-    """Run all three checks for one claim (an answer or a finding explanation)."""
+    """Run all three checks for one claim (an answer or a finding explanation).
+
+    `extra_sources` are texts whose numbers may be used without a citation: the XBRL facts block
+    that the prompt gave the model (a number must still occur there exactly)."""
     kept: list[C] = []
     dropped: list[Dropped] = []
     for citation in citations:
@@ -178,7 +184,7 @@ def verify_text[C: Cited](
             kept.append(citation)
         else:
             dropped.append(Dropped(citation.chunk_id, citation.quote, reason))
-    sources = list({c.chunk_id: evidence[c.chunk_id] for c in kept}.values())
+    sources = [*{c.chunk_id: evidence[c.chunk_id] for c in kept}.values(), *extra_sources]
     return GuardResult(kept, dropped, unsupported_numbers(text, sources))
 
 
@@ -186,6 +192,7 @@ def guard_findings(
     findings: Sequence[Finding],
     evidence: Mapping[str, Chunk],
     on_drop: Callable[[Finding, GuardResult[Citation]], None] | None = None,
+    extra_sources: Sequence[Chunk] = (),
 ) -> tuple[list[Finding], int]:
     """Keep the findings that pass the guard (with only their valid citations).
 
@@ -195,7 +202,9 @@ def guard_findings(
     kept: list[Finding] = []
     dropped = 0
     for finding in findings:
-        result = verify_text(f"{finding.title} {finding.explanation}", finding.citations, evidence)
+        result = verify_text(
+            f"{finding.title} {finding.explanation}", finding.citations, evidence, extra_sources
+        )
         if result.ok:
             kept.append(finding.model_copy(update={"citations": result.kept}))
         else:

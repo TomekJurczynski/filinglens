@@ -46,6 +46,25 @@ def period_label(chunk: Chunk) -> str:
     return f"{label}, ended {chunk.period_end.isoformat()}" if chunk.period_end else label
 
 
+FACTS_CHUNK_ID = "facts"
+
+
+def facts_source(company: str, text: str, year: int) -> Chunk | None:
+    """The <facts> block as a pseudo-chunk: the guard accepts numbers that occur in it."""
+    if not text:
+        return None
+    return Chunk(
+        chunk_id=FACTS_CHUNK_ID,
+        text=text,
+        company=company,
+        doc_id="facts",
+        doc_type="10-K",
+        year=year,
+        location="facts",
+        source_label="XBRL facts",
+    )
+
+
 def _escape(text: str) -> str:
     """Keep excerpt text from closing or opening a <document> tag."""
     return text.replace("<document", "&lt;document").replace("</document", "&lt;/document")
@@ -80,8 +99,12 @@ def answer_question(
     k: int = 6,
     min_relevance: float = 0.63,
     request_id: str = "",
-    prompt_version: str = PROMPT_VERSION,
+    prompt_version: str | None = None,
+    facts: str = "",
 ) -> tuple[Answer, RunMeta]:
+    """`facts` is the <facts> text of the company (ingestion.facts.facts_text); with it the prompt
+    is qa_v2 and numbers from the facts need no citation."""
+    prompt_version = prompt_version or ("qa_v2" if facts else PROMPT_VERSION)
     started = time.perf_counter()
     retrieval = retriever.retrieve(question, company=company, k=k, mode=mode)
     hits = retrieval.chunks
@@ -94,12 +117,18 @@ def answer_question(
         answer = Answer(answer=INSUFFICIENT, citations=[], insufficient_evidence=True)
     else:
         prompt = render_prompt(
-            prompt_version, question=question, company=company, documents=format_documents(hits)
+            prompt_version,
+            question=question,
+            company=company,
+            documents=format_documents(hits),
+            facts=facts or "(none)",
         )
         output, response = llm.complete_structured([Message(role="user", content=prompt)], QAOutput)
         model, cost = response.model, response.cost_usd
         evidence = {h.chunk.chunk_id: h.chunk for h in hits}
-        result = verify_text(output.answer, output.citations, evidence)
+        year = max((h.chunk.year for h in hits), default=0)
+        extra = [src] if (src := facts_source(company, facts, year)) else []
+        result = verify_text(output.answer, output.citations, evidence, extra)
         dropped = len(result.dropped)
         for item in result.dropped:
             log.info("citation_dropped", chunk_id=item.chunk_id, reason=item.reason.value)
