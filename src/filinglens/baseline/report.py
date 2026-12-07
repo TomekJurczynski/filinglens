@@ -126,18 +126,21 @@ def build_report(
         model = response.model
         model_citations += sum(len(f.citations) for f in output.risks + output.growth_opportunities)
         extra = [src] if (src := facts_source(company, facts, year)) else []
+        known = {**evidence, **{c.chunk_id: c for c in extra}}  # facts can be cited (ADR 0007)
         new_risks, lost_r = guard_findings(
-            [to_finding(f, evidence) for f in output.risks], evidence, extra_sources=extra
+            [to_finding(f, known) for f in output.risks], known, extra_sources=extra
         )
         new_growth, lost_g = guard_findings(
-            [to_finding(f, evidence) for f in output.growth_opportunities],
-            evidence,
+            [to_finding(f, known) for f in output.growth_opportunities],
+            known,
             extra_sources=extra,
         )
         risks += new_risks
         growth += new_growth
         dropped_findings += lost_r + lost_g
     kept_citations = sum(len(f.citations) for f in risks + growth)
+    facts_chunk = facts_source(company, facts, year)
+    evidence = {**evidence, **({facts_chunk.chunk_id: facts_chunk} if facts_chunk else {})}
     summary = _executive_summary(company, risks, growth, evidence, llm)
     cost += summary[1]
     report = Report(

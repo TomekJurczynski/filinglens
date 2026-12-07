@@ -28,6 +28,7 @@ from filinglens.core.guards import verify_text
 from filinglens.core.interfaces import LLMClient, LLMResponse, Message, Retrieval, Retriever, T
 from filinglens.core.llm import BudgetExceededError, LLMInvalidOutputError, LLMUnavailableError
 from filinglens.core.qa import (
+    FACTS_CHUNK_ID,
     INSUFFICIENT,
     PROMPT_VERSION,
     QAOutput,
@@ -190,15 +191,17 @@ def answer_one(
     result.evidence = evidence_rows(hits, {c.chunk_id for c in answer.citations})
     output = recorder.last_output
     if output is not None:  # the LLM was called: look at what the guard did with its output
-        evidence = {h.chunk.chunk_id: h.chunk for h in hits}
         year = max((h.chunk.year for h in hits), default=0)
         extra = [src] if (src := facts_source(", ".join(record.companies), facts, year)) else []
+        evidence = {h.chunk.chunk_id: h.chunk for h in hits} | {c.chunk_id: c for c in extra}
         checked = verify_text(output.answer, output.citations, evidence, extra, record.question)
         result.model_citations = len(output.citations)
         result.drop_reasons = [d.reason.value for d in checked.dropped]
         result.unsupported_numbers = list(checked.unsupported_numbers)
         cited_scopes = {
-            (evidence[c.chunk_id].company, evidence[c.chunk_id].year) for c in checked.kept
+            (evidence[c.chunk_id].company, evidence[c.chunk_id].year)
+            for c in checked.kept
+            if c.chunk_id != FACTS_CHUNK_ID
         }
         for number, chunk_ids in checked.numbers_from_uncited.items():
             result.numbers_from_uncited[number] = [evidence[i].source_label for i in chunk_ids]

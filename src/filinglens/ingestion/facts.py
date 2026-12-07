@@ -22,7 +22,7 @@ its inputs.
 import itertools
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -253,7 +253,14 @@ def percent_change(old: Fact, new: Fact) -> Derived:
 
 # --- text for the prompt -----------------------------------------------------------------------
 
-CHANGE_METRICS = ("revenue", "operating_income", "net_income")  # metrics with a derived change
+CHANGE_METRICS = (  # metrics with a derived year-on-year change
+    "revenue",
+    "operating_income",
+    "net_income",
+    "cash",
+    "capex",
+    "total_debt",
+)
 
 
 def format_millions(value: float) -> str:
@@ -283,6 +290,21 @@ def facts_text(store: FactsStore, company: str, periods: Sequence[tuple[int, dat
                     f"- {name} ({result.fact.tag}), FY{year}, period ended {end.isoformat()}: "
                     f"{format_millions(result.fact.value)} USD millions"
                 )
+    for year, end in ordered:  # total debt = non-current + current part, added here by code
+        parts = [found.get((name, end)) for name in ("long_term_debt", "long_term_debt_current")]
+        if parts[0] is not None and parts[1] is not None:
+            total = replace(
+                parts[0],
+                metric="total_debt",
+                tag=f"{parts[0].tag}+{parts[1].tag}",
+                value=parts[0].value + parts[1].value,
+                derived=True,
+            )
+            found[("total_debt", end)] = total
+            lines.append(
+                f"- total_debt ({total.tag}), FY{year}, period ended {end.isoformat()}: "
+                f"{format_millions(total.value)} USD millions (derived by code)"
+            )
     for (_, newer), (_, older) in itertools.pairwise(ordered):
         for name in CHANGE_METRICS:
             if (name, newer) in found and (name, older) in found:

@@ -319,3 +319,13 @@ def test_load_facts_for_stores_rows_and_the_company_name() -> None:
     db = FactsStore(":memory:")
     rows = load_facts_for(db, Source(), "AAPL", "apple")
     assert rows == db.count(AAPL) > 0 and db.cik_of("apple") == AAPL
+
+
+def test_facts_text_adds_total_debt_and_its_change_computed_by_code(store: FactsStore) -> None:
+    store.set_entity("apple", AAPL)
+    text = facts_text(store, "apple", [(2025, FY25), (2026, FY26)])
+    # long_term_debt 68,208 + long_term_debt_current 9,906 in FY2026 (see the fixture)
+    assert "- total_debt (" in text and "FY2026, period ended 2026-09-26: " in text
+    total_lines = [line for line in text.splitlines() if line.startswith("- total_debt (")]
+    assert total_lines and all(line.endswith("(derived by code)") for line in total_lines)
+    assert "total_debt change, period ended 2025-09-27 to period ended 2026-09-26" in text

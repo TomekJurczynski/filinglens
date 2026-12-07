@@ -73,6 +73,7 @@ class GuardResult[C2: Cited]:
 
 # --- text helpers ----------------------------------------------------------------------------
 
+_CHUNK_ID = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{16}(?![0-9A-Za-z])")  # make_chunk_id
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 _NON_FACTUAL = [
     re.compile(p, re.IGNORECASE | re.MULTILINE)
@@ -108,7 +109,7 @@ def _date_strings(chunk: Chunk) -> list[str]:
 
 def claimed_numbers(text: str, chunks: Sequence[Chunk]) -> list[str]:
     """Numbers of `text` that are claims: non-factual numbers and metadata years are removed."""
-    cleaned = text
+    cleaned = _CHUNK_ID.sub(" ", text)  # an id the model wrote into the text is not a claim
     for chunk in chunks:
         for date_string in _date_strings(chunk):
             cleaned = re.sub(re.escape(date_string), " ", cleaned, flags=re.IGNORECASE)

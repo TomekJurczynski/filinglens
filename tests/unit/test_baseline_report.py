@@ -205,3 +205,78 @@ def test_qa_without_facts_still_uses_qa_v1_and_refuses_unsourced_numbers() -> No
         "revenue?", company="walmart", retriever=Stub(), llm=FakeLLM([answer_json])
     )
     assert meta.prompt_version == "qa_v1" and answer.insufficient_evidence
+
+
+# --- the facts block can be cited, refusals go through the guard (ADR 0007) -------------------
+
+
+def _ask(output: dict[str, object], facts: str = FACTS) -> object:
+    answer, _ = answer_question(
+        "revenue?",
+        company="walmart",
+        retriever=Stub(),
+        llm=FakeLLM([json.dumps(output)]),
+        facts=facts,
+    )
+    return answer
+
+
+def test_a_citation_of_the_facts_block_is_valid_when_its_quote_is_in_the_facts() -> None:
+    answer = _ask(
+        {
+            "answer": "Revenue was 713,163 USD millions.",
+            "insufficient_evidence": False,
+            "citations": [{"chunk_id": "facts", "quote": "revenue (Revenues), FY2026"}],
+        }
+    )
+    assert not answer.insufficient_evidence  # type: ignore[attr-defined]
+    [citation] = answer.citations  # type: ignore[attr-defined]
+    assert citation.chunk_id == "facts" and citation.source_label == "XBRL facts"
+    assert answer.periods == []  # type: ignore[attr-defined]  # the facts block has no period
+
+
+def test_a_facts_citation_with_a_quote_that_is_not_in_the_facts_is_dropped() -> None:
+    answer = _ask(
+        {
+            "answer": "Revenue was 713,163 USD millions.",
+            "insufficient_evidence": False,
+            "citations": [{"chunk_id": "facts", "quote": "revenue rose by a record amount"}],
+        }
+    )
+    assert answer.insufficient_evidence  # type: ignore[attr-defined]
+
+
+def test_a_refusal_with_a_valid_citation_keeps_its_text_and_citation() -> None:
+    answer = _ask(
+        {
+            "answer": "Only tariff costs are covered: Tariffs cost Walmart $1,200 million.",
+            "insufficient_evidence": True,
+            "citations": [{"chunk_id": "w1", "quote": QUOTE}],
+        }
+    )
+    assert answer.insufficient_evidence and len(answer.citations) == 1  # type: ignore[attr-defined]
+    assert "1,200" in answer.answer  # type: ignore[attr-defined]
+
+
+def test_a_refusal_without_a_valid_citation_becomes_the_standard_text() -> None:
+    from filinglens.core.qa import INSUFFICIENT
+
+    answer = _ask(
+        {
+            "answer": "Walmart is involved in several lawsuits.",
+            "insufficient_evidence": True,
+            "citations": [],
+        }
+    )
+    assert answer.answer == INSUFFICIENT and answer.citations == []  # type: ignore[attr-defined]
+
+
+def test_a_chunk_id_written_into_the_answer_is_not_read_as_numbers() -> None:
+    answer = _ask(
+        {
+            "answer": "Tariffs cost Walmart (see c419e39f2793169e) $1,200 million.",
+            "insufficient_evidence": False,
+            "citations": [{"chunk_id": "w1", "quote": QUOTE}],
+        }
+    )
+    assert not answer.insufficient_evidence  # type: ignore[attr-defined]
