@@ -109,3 +109,36 @@ Groq limits seen: free tier 8,000 tokens per minute and 200,000 per day; Develop
 Not done yet: the 30 answers to rate are in `evals/calibration/sample.jsonl`
 (`filinglens judge-rate`, then `filinglens judge-agreement`; target >= 85%). Result:
 _pending the owner's ratings_.
+
+## Prompt proposal after the model's own refusals (not applied)
+
+Eight answerable questions were refused by the model itself in the baseline (`qa_v1`). Reading
+them against the retrieval results (`hybrid_rerank`, chunks 900):
+
+| question | what happened | cause |
+|---|---|---|
+| q023, q036, q066, q073, q092 | "the excerpts do not contain ..." (capex, headcount) | retrieval miss: the gold chunk is not in the top 10 (hit@10 = 0 for four, 0.5 for q023). The refusal is honest. |
+| q097 | answered Walmart's comp sales, said Costco's are missing, set `insufficient_evidence` | a partial answer flagged as a refusal; Costco's chunk was found only at rank 10 |
+| q029, q074 | declined the valuation call / corrected the "zero litigation" premise | adversarial: correct behaviour flagged as a refusal |
+
+So five of eight are not prompt problems; they are recall problems of the retrieval for
+questions about a number that sits in one table or one sentence (capex, headcount). Prompt
+changes proposed, for `qa_v3` (one prompt, with or without facts):
+
+1. **Corrected false premise (decided):** when a question rests on a premise the excerpts
+   contradict, or asks for text the filing does not support, answer with the correction and cite
+   the contradicting excerpt; `insufficient_evidence` is false.
+2. **Declined advice (q029):** for a buy/sell or valuation call, say that the filing gives no
+   such judgement, say what it does say that is relevant (cited), `insufficient_evidence` false.
+3. **Partial answers (q097):** `insufficient_evidence` is true only when nothing of the
+   question can be answered. Otherwise answer what is supported and name what is missing in the
+   answer text.
+4. **Not a prompt change, a retrieval one (for stage 4, the agent):** a question with several
+   parts (capex of two companies and the plan for next year) should be split into one search per
+   part and per company. That is what the agent's `plan` node is for.
+
+Risk of 1 to 3: a model that answers more also answers wrongly more often; faithfulness and
+the number of `wrong_answer` outcomes on unanswerable questions (now 0 of 13) must be watched.
+Plan for the re-run after the 30 ratings: run A = new number rule with `qa_v1` (isolates the
+rule), run B = A plus `qa_v3` (isolates the prompt); both compared with `dev-baseline-v0-rerun`
+per question.
