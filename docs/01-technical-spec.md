@@ -473,6 +473,13 @@ Pytania bez odpowiedzi mają pustą listę `gold_evidence`.
 
 **Kontekst sędziego:** Kontekst przekazywany sędziemu faithfulness to fragmenty w tej samej postaci co w prompcie, razem ze znacznikami `<document>` i atrybutem `period`, oraz blok `<facts>` w tej samej postaci co w prompcie, żeby okresy i liczby z XBRL podane przez model nie były oceniane jako niepoparte.
 
+**Rubryka sędziego (prompty `judge_correctness_v2`, `judge_faithfulness_v2`):**
+
+- *Correctness* ocenia tylko to, o co pyta pytanie. 1: każdy fakt, o który pytanie prosi, jest obecny i poprawny (dodatkowe szczegóły z odpowiedzi wzorcowej, o które nie zapytano, nie obniżają oceny). 0,5: brakuje kluczowego faktu, o który pytano, albo jego część jest błędna. 0: odpowiedź błędna, sprzeczna ze wzorcową, albo odmowa tam, gdzie odpowiedź istnieje. Odmowa jest poprawna (1) tylko wtedy, gdy odpowiedź wzorcowa mówi, że dokument tego nie ujawnia.
+- *Faithfulness* sędzia ocenia twierdzenie po twierdzeniu względem **cytowanych cytatów** (i bloku faktów), nie całego pobranego kontekstu, bo użytkownik widzi właśnie te cytaty. Parafraza lub trywialny wniosek z cytowanego zdania liczy się jako poparty; dodany merytoryczny wniosek, przyczyna lub liczba spoza cytatu nie. Odpowiedź z faktami bez żadnego cytatu jest niewierna (0). Wynik to udział poprawnych twierdzeń; odmowy w słowach modelu też są oceniane, bo mogą zawierać fakty (tylko stały tekst `INSUFFICIENT` nie ma twierdzeń).
+- *Mapowanie na etykietę binarną człowieka* („czy KAŻDE twierdzenie jest poparte cytatami?”): `faithfulness == 1,0`. Próg wynika z obietnicy produktu (każde twierdzenie ma źródło): jedno niepoparte twierdzenie w odpowiedzi due diligence to wada, więc udział 0,83 nie jest „prawie wierny”. Progu nie dobierano na parach z kalibracji.
+- Przykłady w promptach są wymyślone (fikcyjne spółki) i nie pochodzą z 30 odpowiedzi ocenionych ręcznie.
+
 **Kalibracja sędziego:** zanim zaufasz LLM-sędziemu, oceń ręcznie 30 odpowiedzi i policz zgodność z sędzią. Poniżej 85% popraw prompt sędziego. Sędzia jest z innej rodziny modeli niż generator.
 
 ### 9.3 Porównanie przed/po (regresja)

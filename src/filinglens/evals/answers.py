@@ -33,7 +33,6 @@ from filinglens.core.qa import (
     QAOutput,
     answer_question,
     facts_source,
-    format_documents,
 )
 from filinglens.evals.dataset import QARecord
 from filinglens.evals.judges import (
@@ -205,13 +204,15 @@ def answer_one(
         )
         result.correctness, result.correctness_detail = correct.score, correct.detail
         result.judge_cost += correct.cost_usd
-        if not result.refused and hits:
+        if result.answer != INSUFFICIENT and hits:
+            # also a refusal in the model's own words: it may state facts, and facts with no
+            # cited quote are not faithful (the guard shows such text but strips its citations)
             faithful = judge_faithfulness(
                 judge,
                 question=record.question,
                 answer=result.answer,
-                documents=format_documents(hits)
-                + (f"\n<facts>\n{facts}\n</facts>" if facts else ""),
+                citations=result.cited,
+                facts=facts,
             )
             result.faithfulness, result.faithfulness_detail = faithful.score, faithful.detail
             result.judge_cost += faithful.cost_usd

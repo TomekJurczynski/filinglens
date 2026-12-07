@@ -84,3 +84,32 @@ def test_jsonl_roundtrip_and_missing_file(tmp_path) -> None:  # type: ignore[no-
     assert read_jsonl(path) == []
     write_jsonl(path, [{"a": 1, "b": "ł"}])
     assert read_jsonl(path) == [{"a": 1, "b": "ł"}]
+
+
+def test_rejudge_scores_again_and_asks_faithfulness_for_everything_but_the_bare_refusal() -> None:
+    import json
+
+    from filinglens.core.qa import INSUFFICIENT
+    from filinglens.evals.calibration import needs_faithfulness, rejudge
+    from tests.fakes import FakeLLM
+
+    stated = {
+        "question_id": "q1",
+        "question": "Q",
+        "reference": "R",
+        "cited": [],
+        "answer": "A fact.",
+    }
+    bare = {**stated, "question_id": "q2", "answer": INSUFFICIENT}
+    assert needs_faithfulness(stated) and not needs_faithfulness(bare)
+    judge = FakeLLM(
+        [
+            json.dumps({"rationale": "ok", "score": 1}),
+            json.dumps({"claims": [{"claim": "a fact", "supported": True}]}),
+            json.dumps({"rationale": "refused", "score": 0}),
+        ]
+    )
+    again, cost = rejudge([stated, bare], judge)
+    assert again[0]["correctness"] == 1.0 and again[0]["faithfulness"] == 0.0  # no quote
+    assert again[1]["correctness"] == 0.0 and again[1]["faithfulness"] is None
+    assert cost > 0 and len(judge.calls) == 3

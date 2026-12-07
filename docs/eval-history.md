@@ -142,3 +142,38 @@ the number of `wrong_answer` outcomes on unanswerable questions (now 0 of 13) mu
 Plan for the re-run after the 30 ratings: run A = new number rule with `qa_v1` (isolates the
 rule), run B = A plus `qa_v3` (isolates the prompt); both compared with `dev-baseline-v0-rerun`
 per question.
+
+## Judge calibration (owner's 30 ratings, 2026-12-07) and judge prompt v2
+
+Ratings of the owner against `judge_*_v1`: overall agreement 81% (target 85%): correctness
+exact 70%, within 0.5 100%, faithfulness 93% (n=14). All 9 correctness differences are the judge
+being stricter (penalising reference details the question did not ask for: q010, q014, q038,
+q058, q061, q099, and q029, q074, q097); never a 1-against-0 contradiction.
+
+**How the agreement is counted.** Correctness: all 30 answers. Faithfulness: only answers the
+judge scored (n=14): the 16 refusals of the sample got no faithfulness question, for the human
+(`judge-rate` skipped them) and for the judge (`not result.refused`). Overall = mean of exact
+correctness agreement and faithfulness agreement (not pooled over answers).
+
+**Why the guard let q074 and q097 through.** Both were refusals written by the model
+(`insufficient_evidence: true`) that still stated facts ("Costco is involved in several
+lawsuits", Walmart's comp sales 4.3% and 4.8%). In that branch `answer_question` shows the
+model's text and strips its citations, and runs neither the quote nor the number check
+("nothing to verify"). So a refusal can carry unchecked facts and, because refusals were
+skipped, no judge looked at them either. Two changes: the faithfulness judge now also reads
+refusals in the model's own words (only the bare standard text is skipped), and `qa_v3` makes
+such answers normal answers (`insufficient_evidence: false`) that pass the full guard.
+Remaining gap for a later decision: a model refusal that states facts should be checked like an
+answer (numbers and at least one valid quote) or reduced to the standard text.
+
+**Judge prompts v2** (rubric in `docs/01-technical-spec.md`, 9.2): explicit scores, examples
+with invented companies (not the rated 30), faithfulness against the cited quotes with the
+mapping `faithfulness == 1.0` to the binary label, stated by reasoning.
+
+**Re-judge of the same 30 (sanity check only, not a calibration; cost 0.19 USD):**
+correctness exact 70% -> 90% (within 0.5: 100%); the three remaining differences are q061, q074
+(judge 0.5, owner 1.0) and q097 (judge 0.0, owner 0.5). Faithfulness agreement 93% -> 71%
+(n=14): the judge is now stricter than the owner in q010, q022 (the 300-character quote shown
+ends before the claim), q034 and q099 (a conclusion and a "did not change" read from "not
+material"). No prompt was tuned on these pairs. The number that counts is the agreement on 15
+fresh answers from run B.
