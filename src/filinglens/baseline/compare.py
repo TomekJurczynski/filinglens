@@ -7,8 +7,14 @@ chunks of ITS OWN company (and that company's facts block), so a finding about W
 a Costco chunk is dropped; the periods come from the chunks of the kept citations, never from the
 model. The summary may contain no number that no cited chunk has; otherwise a plain sentence
 replaces it.
+
+A company left with no findings (no evidence, or every finding dropped by the guard) is spoken
+about by code only: the model is told to leave it out of the summary, the code checks that its name
+or ticker does not appear in the summary (otherwise the summary is replaced), and one templated
+sentence "No findings for <company> in the retrieved excerpts." is appended per such company.
 """
 
+import re
 import time
 from collections.abc import Callable, Sequence
 
@@ -22,11 +28,12 @@ from filinglens.core.interfaces import LLMClient, Message, Retriever
 from filinglens.core.prompts import render_prompt
 from filinglens.core.qa import _escape, facts_source, period_label, periods_of
 from filinglens.core.schemas import Chunk, Finding, ScoredChunk
+from filinglens.core.scoping import TICKERS
 from filinglens.observability.tracing import Trace
 
 log = structlog.get_logger()
 
-COMPARE_PROMPT = "compare_v1"
+COMPARE_PROMPT = "compare_v2"
 MAX_FINDINGS_PER_COMPANY = 3
 
 
@@ -53,6 +60,41 @@ def _company_block(name: str, hits: Sequence[ScoredChunk], facts: str) -> str:
 def _fallback_summary(aspect: str, per_company: dict[str, list[Finding]]) -> str:
     counts = "; ".join(f"{c}: {len(f)} findings" for c, f in per_company.items())
     return f"Comparison on '{aspect}' ({counts}). See the findings of each company below."
+
+
+def absence_sentence(company: str) -> str:
+    """What the code says about a company without findings (the model may say nothing)."""
+    return f"No findings for {company.title()} in the retrieved excerpts."
+
+
+def mentions(text: str, company: str) -> bool:
+    """True when the text names the company (its name or its ticker)."""
+    names = [company, TICKERS.get(company.lower(), "")]
+    return any(n and re.search(rf"\b{re.escape(n)}\b", text, re.IGNORECASE) for n in names)
+
+
+def final_summary(
+    aspect: str, candidate: str, per_company: dict[str, list[Finding]], cited: Sequence[Chunk]
+) -> str:
+    """The model's summary when it is safe (no unsupported number, no word about a company
+    without findings), then one templated sentence per company without findings."""
+    absent = [c for c, findings in per_company.items() if not findings]
+    safe = (
+        bool(candidate)
+        and len(absent) < len(per_company)
+        and not unsupported_numbers(candidate, cited)
+        and not any(mentions(candidate, c) for c in absent)
+    )
+    sentences = [absence_sentence(c) for c in absent]
+    if safe:
+        return " ".join([candidate, *sentences])
+    if absent:
+        return " ".join(
+            sentences
+            if len(absent) == len(per_company)
+            else [_fallback_summary(aspect, per_company), *sentences]
+        )
+    return _fallback_summary(aspect, per_company)
 
 
 def build_comparison(
@@ -83,14 +125,15 @@ def build_comparison(
             )
     per_company: dict[str, list[Finding]] = {c: [] for c in companies}
     meta_model, cost, dropped, model_citations = "", 0.0, 0, 0
-    summary = ""
     cited: list[Chunk] = []
     if any(hits_of.values()):
         facts = {c: facts_of(c) for c in companies}
         prompt = render_prompt(
             COMPARE_PROMPT,
             aspect=aspect.replace("\n", " "),
-            companies="\n\n".join(_company_block(c, hits_of[c], facts[c]) for c in companies),
+            companies="\n\n".join(
+                _company_block(c, hits_of[c], facts[c]) for c in companies if hits_of[c]
+            ),
         )
         with trace.span("synthesis", prompt_version=COMPARE_PROMPT) as span:
             output, response = llm.complete_structured(
@@ -126,11 +169,9 @@ def build_comparison(
             per_company[company] = kept
             dropped += lost
             cited += [known[c.chunk_id] for f in kept for c in f.citations if c.chunk_id in known]
-        candidate = output.summary.strip()
-        if candidate and not unsupported_numbers(candidate, cited):
-            summary = candidate
-    if not summary:
-        summary = _fallback_summary(aspect, per_company)
+        summary = final_summary(aspect, output.summary.strip(), per_company, cited)
+    else:
+        summary = final_summary(aspect, "", per_company, [])
     return CompareResponse(
         aspect=aspect,
         per_company=per_company,

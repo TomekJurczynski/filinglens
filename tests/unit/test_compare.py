@@ -89,7 +89,7 @@ def test_each_company_is_searched_once_and_one_synthesis_call_answers_for_both()
     assert len(llm.calls) == 1
     assert {c: len(f) for c, f in result.per_company.items()} == {"walmart": 1, "costco": 1}
     assert result.summary == "Both sell abroad in similar markets."
-    assert result.meta.prompt_version == "compare_v1" and result.dropped_findings == 0
+    assert result.meta.prompt_version == "compare_v2" and result.dropped_findings == 0
     prompt = prompt_of(llm)
     assert '<company name="walmart">' in prompt and '<company name="costco">' in prompt
 
@@ -145,7 +145,7 @@ def test_a_company_below_the_relevance_threshold_gets_no_evidence_and_no_finding
     result = run(llm, FakeRetriever({"costco": 0.2}))
     prompt = prompt_of(llm)
     assert "<document" in prompt.split('<company name="walmart">')[1].split("</company>")[0]
-    assert "<document" not in prompt.split('<company name="costco">')[1].split("</company>")[0]
+    assert '<company name="costco">' not in prompt
     assert len(result.per_company["walmart"]) == 1 and result.per_company["costco"] == []
 
 
@@ -219,3 +219,58 @@ def test_the_trace_has_a_retrieval_span_per_company_and_a_guard_span_per_company
         "guard",
         "guard",
     ]
+
+
+def only_walmart(summary: str) -> str:
+    return output(
+        summary=summary,
+        companies=[{"company": "walmart", "findings": [finding("walmart", "Sales abroad grew.")]}],
+    )
+
+
+def test_a_company_without_findings_gets_a_sentence_written_by_code() -> None:
+    result = run(FakeLLM([only_walmart("Walmart sells abroad in several markets.")]))
+    assert result.summary == (
+        "Walmart sells abroad in several markets. No findings for Costco in the retrieved excerpts."
+    )
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Costco does not disclose its markets.",
+        "Walmart sells abroad, unlike COST.",
+        "The excerpts do not cover costco.",
+    ],
+)
+def test_a_summary_that_talks_about_the_company_without_findings_is_replaced(claim: str) -> None:
+    result = run(FakeLLM([only_walmart(claim)]))
+    assert claim not in result.summary and result.summary.startswith("Comparison on")
+    assert result.summary.endswith("No findings for Costco in the retrieved excerpts.")
+
+
+def test_findings_that_the_guard_drops_leave_the_company_without_findings() -> None:
+    bad = finding("costco", "invented quote that is not in the chunk")
+    llm = FakeLLM(
+        [
+            output(
+                summary="Costco is more diversified.",
+                companies=[
+                    {"company": "walmart", "findings": [finding("walmart", "Sales abroad grew.")]},
+                    {"company": "costco", "findings": [bad]},
+                ],
+            )
+        ]
+    )
+    result = run(llm)
+    assert result.per_company["costco"] == [] and result.dropped_findings == 1
+    assert "diversified" not in result.summary
+    assert "No findings for Costco in the retrieved excerpts." in result.summary
+
+
+def test_with_no_findings_for_anyone_the_summary_is_only_templated_sentences() -> None:
+    result = run(FakeLLM([]), FakeRetriever({"walmart": 0.1, "costco": 0.1}))
+    assert result.summary == (
+        "No findings for Walmart in the retrieved excerpts. "
+        "No findings for Costco in the retrieved excerpts."
+    )

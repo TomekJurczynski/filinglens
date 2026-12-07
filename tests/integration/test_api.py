@@ -547,7 +547,7 @@ def test_compare_returns_findings_per_company_periods_headers_and_a_trace(
     assert all(len(f) == 1 for f in body["per_company"].values())
     assert body["summary"] == "Both face cyber risk."
     assert {p["company"] for p in body["periods"]} == {"mini", "other"}
-    assert body["meta"]["prompt_version"] == "compare_v1"
+    assert body["meta"]["prompt_version"] == "compare_v2"
     assert len(llm.calls) == 1
     assert float(response.headers["X-Cost-USD"]) == pytest.approx(0.001)
     trace = trace_lines(two_companies)[-1]
