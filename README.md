@@ -17,6 +17,8 @@ Work in progress: see `docs/04-build-plan.md` for the build plan and `AGENTS.md`
 
 `/compare` searches each company separately (any fiscal year, relevance gate 0.63), makes one synthesis call, and checks every finding against that company's own evidence: a citation to the other company's chunk is dropped. A company with no relevant evidence gets no findings, and without any evidence no model call is made. The response has `per_company` findings, a `summary`, `periods` (filled by code from the cited chunks) and `dropped_findings`.
 
+Access: with `API_KEY` set, send `X-API-Key` on every request except `/health` and `/ready` (`APP_ENV=prod` requires a key). `RATE_LIMIT` (default `20/minute`, empty = off) limits the POST endpoints per client address and answers 429 with `Retry-After`; it counts in memory, so it holds for one server process.
+
 Every answer carries `X-Cost-USD` and `X-Trace-Id` headers. Each request writes one JSON line to `<DATA_DIR>/traces/<date>.jsonl` (stages, latency, tokens, cost, chunk ids; no texts unless `TRACE_DEBUG`). An optional Langfuse exporter (`LANGFUSE_*` keys, off by default) sends the same traces over HTTPS; it is tested only against a mock, not against a real Langfuse instance.
 
 ## Development

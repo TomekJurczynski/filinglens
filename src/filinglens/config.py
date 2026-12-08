@@ -36,6 +36,21 @@ def cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
     return (prompt_tokens * price_in + completion_tokens * price_out) / 1_000_000
 
 
+_RATE_PERIODS = {"second": 1, "minute": 60, "hour": 3600}
+
+
+def parse_rate(text: str) -> tuple[int, int] | None:
+    """ "20/minute" -> (20, 60). Empty text means no limit."""
+    if not text.strip():
+        return None
+    count, _, period = (part.strip() for part in text.partition("/"))
+    if not count.isdigit() or int(count) < 1 or period not in _RATE_PERIODS:
+        raise ValueError(
+            f"RATE_LIMIT '{text}' must look like 20/minute (second, minute or hour) or be empty"
+        )
+    return int(count), _RATE_PERIODS[period]
+
+
 class ConfigError(Exception):
     """Raised at startup when the configuration is invalid; the message is meant for humans."""
 
@@ -156,6 +171,7 @@ class Settings(BaseSettings):
             )
         if self.sec_max_rps > MAX_SEC_RPS:
             raise ValueError(f"SEC_MAX_RPS ({self.sec_max_rps}) must not exceed {MAX_SEC_RPS}")
+        parse_rate(self.rate_limit)
         if self.app_env == "prod" and not self.api_key:
             raise ValueError("API_KEY is required when APP_ENV=prod")
         if self.langfuse_enabled and not (self.langfuse_public_key and self.langfuse_secret_key):

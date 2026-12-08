@@ -20,7 +20,7 @@ class ApiError(Exception):
         self.message = message
 
 
-def _response(request: Request, code: str, status: int, message: str) -> JSONResponse:
+def error_response(request: Request, code: str, status: int, message: str) -> JSONResponse:
     request_id = getattr(request.state, "request_id", "")
     body = ErrorResponse(error=ErrorBody(code=code, message=message, request_id=request_id))
     return JSONResponse(
@@ -31,22 +31,22 @@ def _response(request: Request, code: str, status: int, message: str) -> JSONRes
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, error: ApiError) -> JSONResponse:
-        return _response(request, error.code, error.status, error.message)
+        return error_response(request, error.code, error.status, error.message)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, error: RequestValidationError) -> JSONResponse:
         first = error.errors()[0]
         where = ".".join(str(p) for p in first["loc"] if p != "body")
-        return _response(request, "validation_error", 422, f"{where}: {first['msg']}")
+        return error_response(request, "validation_error", 422, f"{where}: {first['msg']}")
 
     @app.exception_handler(LLMUnavailableError)
     async def _llm_down(request: Request, error: LLMUnavailableError) -> JSONResponse:
-        return _response(request, "llm_unavailable", 502, str(error))
+        return error_response(request, "llm_unavailable", 502, str(error))
 
     @app.exception_handler(LLMInvalidOutputError)
     async def _llm_invalid(request: Request, error: LLMInvalidOutputError) -> JSONResponse:
-        return _response(request, "llm_invalid_output", 502, str(error))
+        return error_response(request, "llm_invalid_output", 502, str(error))
 
     @app.exception_handler(ModeNotAvailableError)
     async def _mode(request: Request, error: ModeNotAvailableError) -> JSONResponse:
-        return _response(request, "validation_error", 422, str(error))
+        return error_response(request, "validation_error", 422, str(error))

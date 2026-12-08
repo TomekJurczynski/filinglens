@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -575,3 +576,74 @@ def test_compare_with_the_llm_down_is_a_502(two_companies: Settings) -> None:
         "/compare", json={"tickers": ["MINI", "OTHER"], "aspect": "cybersecurity risk"}
     )
     assert response.status_code == 502
+
+
+# --- resilience (5.1) ----------------------------------------------------------------------------
+
+ASK = {"ticker": "MINI", "question": "Could cybersecurity incidents disrupt?", "mode": "vector"}
+
+
+def with_settings(settings: Settings, **overrides: object) -> Settings:
+    return settings.model_copy(update=overrides)
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}, {"X-API-Key": ""}])
+def test_a_set_api_key_is_required(indexed: Settings, headers: dict[str, str]) -> None:
+    app = client(with_settings(indexed, api_key="s3cret"))
+    for method, path in [("get", "/companies"), ("post", "/ask"), ("get", "/docs")]:
+        response = app.request(method, path, headers=headers)
+        assert response.status_code == 401, path
+        assert response.json()["error"]["code"] == "unauthorized"
+        assert response.json()["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert "s3cret" not in response.text
+
+
+def test_the_right_key_passes_and_health_needs_none(indexed: Settings) -> None:
+    app = client(with_settings(indexed, api_key="s3cret"))
+    assert app.get("/companies", headers={"X-API-Key": "s3cret"}).status_code == 200
+    assert app.get("/health").status_code == 200
+    assert app.get("/ready").status_code == 200
+
+
+def test_model_calls_over_the_rate_limit_get_429(indexed: Settings) -> None:
+    app = client(with_settings(indexed, rate_limit="2/minute"))
+    unknown = {**ASK, "ticker": "NOPE"}  # counted, but costs nothing
+    assert [app.post("/ask", json=unknown).status_code for _ in range(2)] == [404, 404]
+    response = app.post("/compare", json={"tickers": ["A", "B"], "aspect": "risk"})
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "rate_limited"
+    assert 0 < int(response.headers["Retry-After"]) <= 60
+    assert app.get("/companies").status_code == 200  # reading is not limited
+
+
+def test_requests_without_the_key_do_not_use_up_the_limit(indexed: Settings) -> None:
+    app = client(with_settings(indexed, rate_limit="1/minute", api_key="s3cret"))
+    assert app.post("/ask", json=ASK).status_code == 401
+    right = {"X-API-Key": "s3cret"}
+    assert app.post("/ask", json={**ASK, "ticker": "NOPE"}, headers=right).status_code == 404
+
+
+class SlowLLM(FakeLLM):
+    def complete_structured(self, *args: object, **kwargs: object):  # type: ignore[no-untyped-def, override]
+        time.sleep(4)
+        raise LLMUnavailableError("too late anyway")
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/ask", ASK),
+        ("/report", {"ticker": "MINI", "use_agent": False, "areas": ["regulatory_legal"]}),
+    ],
+)
+def test_a_request_that_takes_too_long_gets_504_in_time(
+    indexed: Settings, path: str, payload: dict[str, object]
+) -> None:
+    settings = with_settings(indexed, request_timeout_s=1, min_relevance_score=0.0)
+    with client(settings, SlowLLM([])) as app:
+        started = time.perf_counter()
+        response = app.post(path, json=payload)
+        elapsed = time.perf_counter() - started
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "timeout"
+    assert elapsed < 3, "the answer must not wait for the abandoned model call"
