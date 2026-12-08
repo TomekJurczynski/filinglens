@@ -6,6 +6,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- Hostile document tests (a poisoned PDF, hostile file names) and a dependency audit in CI (`make audit`, ADR 0011).
 - `filinglens reindex` (`make reindex`, `make ingest`): builds a new collection beside the working one, runs a quick Hit@5 check on 10 dev questions, switches the manifest atomically and only then drops the old collection; refuses to lose documents that have no source file.
 - `/ready` also reports models that failed to load at startup (they are now loaded when the server starts), a missing `LLM_MODEL`, an unwritable data folder and companies without chunks.
 - `API_KEY` is enforced: with it set, every path except `/health` and `/ready` needs `X-API-Key` (401 `unauthorized`). Until now the setting was required in `prod` but never checked.
@@ -15,6 +16,11 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 ### Changed
 
 - `/compare` (prompt `compare_v2`): a company with no findings is spoken about by code only. The summary may not mention it (checked by name and ticker, otherwise replaced by a plain sentence) and the code appends "No findings for <company> in the retrieved excerpts." The prompt omits the evidence block of a company that did not pass the relevance gate.
+
+### Fixed
+
+- Document text can no longer open or close a `<facts>` or `<company>` block of a prompt (only `<document>` was neutralised).
+- A company known only from an uploaded PDF was `404` on `/ask`, `/report` and `/compare`: the ticker was guessed from the file name.
 
 ## [0.5.0] - 2026-12-07
 
