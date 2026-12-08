@@ -58,6 +58,11 @@ class Deps:
             )
         return MultiSink(*sinks)
 
+    def warm_up(self) -> None:
+        """Load the embedding model and the reranker, so the first request does not wait."""
+        self.embedder.embed(["warm-up"])
+        self.reranker.score("warm-up", ["warm-up"])
+
     def manifest(self) -> Manifest | None:
         return read_manifest(manifest_path(self.settings.data_dir))
 
@@ -78,12 +83,16 @@ class Deps:
         return CrossEncoderReranker(s.rerank_model, s.rerank_model_revision)
 
     def store(self, manifest: Manifest) -> VectorStore:
-        if "store" not in self._cache:
+        if self._cache.get("collection") != manifest.collection:
+            # First use, or a reindex switched the collection: what was cached belongs to the
+            # old one.
+            self._cache.clear()
             self._cache["store"] = (
                 self.store_factory(manifest)
                 if self.store_factory
                 else ChromaVectorStore(Path(self.settings.chroma_dir), manifest.collection)
             )
+            self._cache["collection"] = manifest.collection
         return self._cache["store"]  # type: ignore[return-value]
 
     def retriever(self, manifest: Manifest) -> Retriever:

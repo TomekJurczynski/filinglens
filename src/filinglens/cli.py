@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 import typer
 
 from filinglens.config import ConfigError, Settings, load_settings
+from filinglens.core.interfaces import VectorStore
 from filinglens.ingestion.embeddings import SentenceTransformerEmbedder
 from filinglens.ingestion.manifest import (
     Manifest,
@@ -97,6 +98,67 @@ def ingest(
     for r in results:
         typer.echo(f"{r.doc_id}: {r.chunks} chunks")
     typer.echo(f"{len(results)} documents, {store.count()} chunks in {manifest.collection}")
+
+
+@app.command()
+def reindex(
+    folder: Annotated[Path, typer.Argument(help="Folder with the filings")] = Path("data/raw"),
+    dataset: Annotated[Path, typer.Option(help="Questions of the quick check (dev split)")] = Path(
+        "evals/datasets/qa_v1.jsonl"
+    ),
+    min_hit: Annotated[float, typer.Option(help="Lowest accepted Hit@5 of the quick check")] = 0.5,
+    check: Annotated[bool, typer.Option(help="Run the quick check on 10 questions")] = True,
+    allow_missing: Annotated[
+        bool, typer.Option(help="Drop indexed documents that have no file in the folder")
+    ] = False,
+    keep_old: Annotated[bool, typer.Option(help="Do not remove the old collection")] = False,
+) -> None:
+    """Rebuild the index beside the working one, check it, then switch (no LLM, no cost).
+
+    Restart the API afterwards if the embedding settings changed."""
+    from filinglens.api.deps import Deps
+    from filinglens.evals.dataset import load_dataset
+    from filinglens.evals.runner import quick_hit_rate
+    from filinglens.ingestion.reindex import ReindexError
+    from filinglens.ingestion.reindex import reindex as run_reindex
+
+    settings = _settings()
+    deps = Deps(settings)
+
+    def quick_check(store: VectorStore, manifest: Manifest) -> float | None:
+        indexed = {d for entry in manifest.companies.values() for d in entry.doc_ids}
+        hit = quick_hit_rate(
+            load_dataset(dataset),
+            deps.retriever(manifest),
+            store,
+            indexed,
+            mode=settings.retrieval_mode,
+        )
+        if hit is None:
+            typer.echo("Quick check skipped: no question of the dataset fits these documents.")
+        return hit
+
+    if check and not dataset.exists():
+        typer.echo(f"Quick check skipped: {dataset} does not exist.")
+        check = False
+    try:
+        result = run_reindex(
+            settings,
+            folder,
+            embedder=deps.embedder,
+            check=quick_check if check else None,
+            min_hit=min_hit,
+            allow_missing=allow_missing,
+            keep_old=keep_old,
+        )
+    except ReindexError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=3) from None
+    hit = "not run" if result.hit_at_5 is None else f"{result.hit_at_5:.2f}"
+    typer.echo(
+        f"{result.documents} documents, {result.chunks} chunks in {result.collection} "
+        f"(quick check Hit@5: {hit}). Old collection removed: {result.dropped or 'none'}."
+    )
 
 
 DATASET_DEFAULT = Path("evals/datasets/qa_draft.jsonl")

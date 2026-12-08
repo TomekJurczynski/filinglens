@@ -21,6 +21,17 @@ Access: with `API_KEY` set, send `X-API-Key` on every request except `/health` a
 
 Every answer carries `X-Cost-USD` and `X-Trace-Id` headers. Each request writes one JSON line to `<DATA_DIR>/traces/<date>.jsonl` (stages, latency, tokens, cost, chunk ids; no texts unless `TRACE_DEBUG`). An optional Langfuse exporter (`LANGFUSE_*` keys, off by default) sends the same traces over HTTPS; it is tested only against a mock, not against a real Langfuse instance.
 
+## Index
+
+```text
+make ingest    # index the filings of data/raw/ (named like aapl_10-K_2025.html)
+make reindex   # after a change of the embedding model or chunking settings
+```
+
+`reindex` builds beside the working index, checks it and only then switches; an interrupted run changes nothing. It refuses to run when an indexed document has no file in `data/raw/` (files uploaded or fetched through the API are not kept). Do not ingest through the API while it runs, and restart the API afterwards if the embedding settings changed.
+
+`/health` says that the process is up; `/ready` answers 503 with the reason (no index, index built with other settings, models failed to load, no `LLM_MODEL`, data folder not writable, empty company).
+
 ## Development
 
 ```text
