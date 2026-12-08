@@ -887,3 +887,15 @@ claims mean more chances for one unsupported one.
 Decision per the rule: negative result, `TOP_K_FINAL` stays 6. The correctness signal (0.354 to
 0.458, 4 to 1) is the strongest sign of improvement from any retrieval-side change so far, so the
 owner may choose to override or to rerun gate 1 with another seed; that is not done here.
+
+## Evidence budget: topic closed (owner's decision, 2026-12-08)
+
+k = 10 was promising on correctness (0.354 to 0.458, paired 4 / 1 / 19, cost 1.18 x) but failed
+the pre-registered faithfulness condition (-7.7 points, which is within the noise at about 22
+judged answers). It is **not adopted**: the `--k` option stays, the default stays 6. A replication
+only makes sense on a larger question set. No more paid runs now.
+
+## The frozen test split (2026-12-08)
+
+The test split (20 questions, `eval-answers --split test --final`) has not been used. One final
+rung 1 run on it is planned for the end of stage 5, before the portfolio work. It is not run yet.
