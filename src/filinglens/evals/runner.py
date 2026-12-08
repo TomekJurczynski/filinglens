@@ -80,6 +80,33 @@ def run_retrieval(
     return results
 
 
+def quick_hit_rate(
+    records: Sequence[QARecord],
+    retriever: Retriever,
+    store: VectorStore,
+    indexed: set[str],
+    *,
+    mode: Mode,
+    n: int = 10,
+) -> float | None:
+    """Hit@5 of the first `n` dev questions whose gold documents are all indexed, to catch a
+    broken index (`reindex`). A question whose quote no chunk holds whole is passed over. `None`
+    when no question applies. The test split is never read."""
+    hits: list[float] = []
+    for record in records:
+        docs = {e.doc_id for e in record.gold_evidence}
+        if record.split != "dev" or not docs or not docs <= indexed:
+            continue
+        try:
+            [result] = run_retrieval([record], retriever, store, mode=mode, depth=5)
+        except LookupError:
+            continue
+        hits.append(result.scores["hit@5"])
+        if len(hits) == n:
+            break
+    return sum(hits) / len(hits) if hits else None
+
+
 # --- versioned results -----------------------------------------------------------------------
 
 

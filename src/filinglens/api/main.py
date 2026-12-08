@@ -1,8 +1,10 @@
-"""FastAPI application: health, readiness, companies and /ask."""
+"""FastAPI application: health, readiness, companies, ask, report and compare."""
 
 import asyncio
+import tempfile
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -43,7 +45,19 @@ log = get_logger("api")
 
 def create_app(deps: Deps) -> FastAPI:
     settings = deps.settings
-    app = FastAPI(title="FilingLens", version=__version__)
+    startup_problems: list[str] = []
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        startup_problems.clear()
+        try:
+            await run_in_threadpool(deps.warm_up)
+        except Exception as error:  # the server still starts: /ready says what is wrong
+            startup_problems.append(f"The models failed to load: {error}")
+            log.error("warm_up_failed", error=str(error))
+        yield
+
+    app = FastAPI(title="FilingLens", version=__version__, lifespan=lifespan)
     install_error_handlers(app)
     install_ingest_routes(app, deps)
     install_security(app, settings)  # before the request id middleware, which then wraps it
@@ -106,9 +120,30 @@ def create_app(deps: Deps) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    def readiness_problems(manifest: Manifest) -> list[str]:
+        """Everything besides the manifest that would make requests fail."""
+        problems = list(startup_problems)
+        if not settings.llm_model:
+            problems.append("LLM_MODEL is not set.")
+        try:
+            with tempfile.TemporaryFile(dir=settings.data_dir):
+                pass
+        except OSError as error:
+            problems.append(f"DATA_DIR is not writable: {error.strerror}.")
+        if not manifest.companies:
+            problems.append("The index has no documents. Run `filinglens ingest`.")
+        store = deps.store(manifest)
+        empty = [c for c in sorted(manifest.companies) if store.count({"company": c}) == 0]
+        if empty:
+            problems.append(f"The index has no chunks for {', '.join(empty)}. Run `make reindex`.")
+        return problems
+
     @app.get("/ready")
     def ready() -> dict[str, object]:
         manifest = ready_manifest()
+        problems = readiness_problems(manifest)
+        if problems:
+            raise ApiError("not_ready", 503, " ".join(problems))
         return {
             "status": "ready",
             "embed_model": manifest.embed_model,

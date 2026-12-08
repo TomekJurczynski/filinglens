@@ -37,6 +37,12 @@ BASE ?= main
 eval-compare:
 	uv run filinglens eval-compare --base $(BASE)
 
+ingest:
+	uv run filinglens ingest data/raw
+
+reindex:
+	uv run filinglens reindex
+
 # Targets below are created in later increments (see docs/04-build-plan.md).
-ingest reindex up down:
+up down:
 	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1

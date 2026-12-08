@@ -6,6 +6,8 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- `filinglens reindex` (`make reindex`, `make ingest`): builds a new collection beside the working one, runs a quick Hit@5 check on 10 dev questions, switches the manifest atomically and only then drops the old collection; refuses to lose documents that have no source file.
+- `/ready` also reports models that failed to load at startup (they are now loaded when the server starts), a missing `LLM_MODEL`, an unwritable data folder and companies without chunks.
 - `API_KEY` is enforced: with it set, every path except `/health` and `/ready` needs `X-API-Key` (401 `unauthorized`). Until now the setting was required in `prod` but never checked.
 - `RATE_LIMIT` is enforced on POST endpoints (429 `rate_limited` with `Retry-After`), a sliding window per client address in memory (one server process).
 - `eval-answers --k N`: the evidence budget per retrieval group (default `TOP_K_FINAL`, 6). Budget 10 failed its pre-registered gate 1 on faithfulness (docs/eval-history.md); the default is unchanged.

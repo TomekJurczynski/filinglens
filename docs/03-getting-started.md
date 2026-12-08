@@ -472,7 +472,7 @@ Indeks zbudowany innym modelem embeddingów albo innym chunkingiem jest niekompa
 
 - Plik `data/index/manifest.json` zapisuje: `embed_model`, `chunk_size`, `chunk_overlap`, `index_schema_version`, `collection`, `created_at` i dla każdej spółki `index_version` oraz listę `doc_id`.
 - Przy starcie API porównuje manifest z `Settings`. Niezgodność → `/ready` zwraca 503 `not_ready` z komunikatem „Index built with X, settings use Y. Run `make reindex`.”
-- `make reindex` (`scripts/reindex.py`) buduje nową kolekcję obok starej z plików w `data/raw/`, uruchamia szybki test (10 pytań z Hit@5), przełącza `collection` w manifeście, a dopiero potem usuwa starą kolekcję. Przerwanie w połowie nie psuje działającego indeksu.
+- `make reindex` (`filinglens reindex`) buduje nową kolekcję obok starej z plików w `data/raw/`, uruchamia szybki test (10 pytań z Hit@5), przełącza `collection` w manifeście, a dopiero potem usuwa starą kolekcję. Przerwanie w połowie nie psuje działającego indeksu.
 - Ingestia jednej spółki podbija tylko jej `index_version`. Od tego numeru zależy cache BM25 i cache odpowiedzi.
 - Zmiana schematu metadanych fragmentu = podniesienie `INDEX_SCHEMA_VERSION` i przebudowa.
 - Eksperymenty z chunkingiem (rozdział 6.4) budują osobne kolekcje z sufiksem eksperymentu i nie dotykają głównej.

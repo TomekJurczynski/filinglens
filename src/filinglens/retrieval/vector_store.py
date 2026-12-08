@@ -31,13 +31,27 @@ def _where(filters: Filters | None) -> dict[str, Any] | None:
     return clauses[0] if len(clauses) == 1 else {"$and": clauses}
 
 
+def _client(path: Path | str) -> Any:
+    return chromadb.PersistentClient(
+        path=str(path), settings=ChromaSettings(anonymized_telemetry=False)
+    )
+
+
+def list_collections(path: Path | str) -> list[str]:
+    return sorted(c.name for c in _client(path).list_collections())
+
+
+def drop_collection(path: Path | str, name: str) -> None:
+    """Remove a collection; nothing happens when it does not exist."""
+    if name in list_collections(path):
+        _client(path).delete_collection(name)
+
+
 class ChromaVectorStore:
     """Cosine-similarity store. `score` of a result is the cosine similarity (1 - distance)."""
 
     def __init__(self, path: Path | str, collection: str) -> None:
-        self._client = chromadb.PersistentClient(
-            path=str(path), settings=ChromaSettings(anonymized_telemetry=False)
-        )
+        self._client = _client(path)
         self._collection = self._client.get_or_create_collection(
             collection, configuration={"hnsw": {"space": "cosine"}}, embedding_function=None
         )
