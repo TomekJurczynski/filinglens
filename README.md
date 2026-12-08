@@ -21,6 +21,10 @@ Access: with `API_KEY` set, send `X-API-Key` on every request except `/health` a
 
 Every answer carries `X-Cost-USD` and `X-Trace-Id` headers. Each request writes one JSON line to `<DATA_DIR>/traces/<date>.jsonl` (stages, latency, tokens, cost, chunk ids; no texts unless `TRACE_DEBUG`). An optional Langfuse exporter (`LANGFUSE_*` keys, off by default) sends the same traces over HTTPS; it is tested only against a mock, not against a real Langfuse instance.
 
+## Security
+
+Document text is data: it is wrapped in `<document>` blocks that it cannot close, and every citation is checked against the retrieved text. The check proves where a quote comes from, not that it is true, and it cannot force a model to ignore an instruction written in a hostile document (not tested against a real model). Upload only documents you trust. `make audit` checks the locked dependencies for known vulnerabilities (ADR 0011).
+
 ## Index
 
 ```text

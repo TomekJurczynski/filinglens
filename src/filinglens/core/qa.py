@@ -1,5 +1,6 @@
 """Question answering over retrieved excerpts (no agent)."""
 
+import re
 import time
 from collections.abc import Sequence
 
@@ -50,6 +51,9 @@ def period_label(chunk: Chunk) -> str:
 FACTS_CHUNK_ID = "facts"
 
 
+_BLOCK_TAG = re.compile(r"<(\s*/?\s*(?:document|facts|company)\b)", re.IGNORECASE)
+
+
 def facts_source(company: str, text: str, year: int) -> Chunk | None:
     """The <facts> block as a pseudo-chunk: the guard accepts numbers that occur in it."""
     if not text:
@@ -67,8 +71,9 @@ def facts_source(company: str, text: str, year: int) -> Chunk | None:
 
 
 def _escape(text: str) -> str:
-    """Keep excerpt text from closing or opening a <document> tag."""
-    return text.replace("<document", "&lt;document").replace("</document", "&lt;/document")
+    """Keep excerpt text from opening or closing a prompt block (document, facts, company), so
+    that a hostile file cannot end its own block or forge another one."""
+    return _BLOCK_TAG.sub(r"&lt;\1", text)
 
 
 def format_documents(hits: Sequence[ScoredChunk]) -> str:
