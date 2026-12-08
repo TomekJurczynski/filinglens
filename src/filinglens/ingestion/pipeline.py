@@ -29,6 +29,11 @@ def company_for(ticker: str) -> str:
     return KNOWN_COMPANIES.get(ticker.upper(), ticker.lower())
 
 
+def ticker_for(company: str) -> str:
+    """The reverse of `company_for`."""
+    return next((t for t, c in KNOWN_COMPANIES.items() if c == company), company.upper())
+
+
 def embed_in_batches(
     embedder: Embedder, texts: Sequence[str], batch_size: int
 ) -> list[list[float]]:

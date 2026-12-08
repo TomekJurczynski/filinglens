@@ -36,6 +36,7 @@ from filinglens.core.api_schemas import (
 from filinglens.core.qa import answer_question
 from filinglens.core.schemas import Chunk
 from filinglens.ingestion.manifest import Manifest
+from filinglens.ingestion.pipeline import company_for, ticker_for
 from filinglens.logging import bind_request_id, clear_request_id, configure_logging, get_logger
 from filinglens.observability.langfuse import LangfuseSink
 from filinglens.observability.tracing import Trace
@@ -157,7 +158,7 @@ def create_app(deps: Deps) -> FastAPI:
         store = deps.store(manifest)
         return [
             CompanyInfo(
-                ticker=entry.doc_ids[0].split("_")[0].upper() if entry.doc_ids else name.upper(),
+                ticker=ticker_for(name),
                 name=name,
                 documents=entry.doc_ids,
                 chunks=store.count({"company": name}),
@@ -175,10 +176,11 @@ def create_app(deps: Deps) -> FastAPI:
         return found
 
     def company_for_ticker(manifest: Manifest, ticker: str) -> str:
-        prefix = ticker.lower() + "_"
-        for name, entry in manifest.companies.items():
-            if any(doc.lower().startswith(prefix) for doc in entry.doc_ids):
-                return name
+        # The company comes from the ticker, as at ingestion; a PDF's doc_id is its file name
+        # and says nothing about the ticker.
+        name = company_for(ticker)
+        if name in manifest.companies:
+            return name
         raise ApiError(
             "company_not_found",
             404,
