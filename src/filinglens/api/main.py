@@ -16,6 +16,7 @@ from filinglens.api.errors import (
     install_error_handlers,
 )
 from filinglens.api.ingest import install_ingest_routes
+from filinglens.api.security import install_security
 from filinglens.baseline.areas import select_areas
 from filinglens.baseline.compare import build_comparison
 from filinglens.baseline.report import build_report
@@ -45,6 +46,7 @@ def create_app(deps: Deps) -> FastAPI:
     app = FastAPI(title="FilingLens", version=__version__)
     install_error_handlers(app)
     install_ingest_routes(app, deps)
+    install_security(app, settings)  # before the request id middleware, which then wraps it
 
     @app.middleware("http")
     async def request_id_middleware(

@@ -285,6 +285,7 @@ class CompareResponse(BaseModel):
 | `chunk_not_found` | 404 | Brak fragmentu o tym `chunk_id` |
 | `edgar_not_found` | 404 | EDGAR nie ma raportu dla tickera, formularza i roku |
 | `validation_error` | 422 | Złe dane wejściowe |
+| `unauthorized` | 401 | `API_KEY` ustawiony, a brak nagłówka `X-API-Key` albo zły klucz |
 | `rate_limited` | 429 | Przekroczony `RATE_LIMIT` |
 | `llm_unavailable` | 502 | Dostawca LLM nie odpowiada po ponowieniach |
 | `llm_invalid_output` | 502 | Dwa razy niepoprawny JSON |
