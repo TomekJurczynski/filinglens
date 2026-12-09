@@ -33,6 +33,10 @@ RUN --mount=type=cache,id=filinglens-uv,target=/root/.cache/uv \
     uv sync --locked --no-default-groups --group ui --no-editable
 
 FROM ${PYTHON_IMAGE} AS runtime
+# Debian security fixes released after the pinned base image (the CI image scan asks for them).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --create-home app
 WORKDIR /app

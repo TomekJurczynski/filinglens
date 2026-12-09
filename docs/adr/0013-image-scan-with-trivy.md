@@ -24,4 +24,7 @@ action (v0.70.0) has later advisories. The job has read-only permissions and no 
   not a statement that the image has none.
 - A new advisory with a fix can turn CI red on an unrelated change: update the base image digest or
   the lock file.
+- The first scan found 7 HIGH findings in the pinned base image (OpenSSL, zstd) with fixes in
+  Debian, so the runtime stage runs `apt-get upgrade`. The digest pins the starting point only: two
+  builds on different days can hold different Debian packages.
 - Updating Trivy or the action means checking their releases and advisories first.
