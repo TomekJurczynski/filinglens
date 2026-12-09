@@ -44,7 +44,8 @@ Rung 1 as released: per-company retrieval (6 chunks), prompt `qa_v4` with XBRL f
 You need Docker (or Python 3.12 with [uv](https://docs.astral.sh/uv/)), a key of a model provider (the default setup uses Groq) and a contact line for SEC EDGAR.
 
 ```sh
-cp .env.example .env     # set SEC_USER_AGENT ("Name email"), LLM_MODEL and GROQ_API_KEY
+cp .env.example .env     # set SEC_USER_AGENT ("Your Name you@example.com") and GROQ_API_KEY;
+                         # LLM_MODEL is already the model the results were measured with
 make up                  # builds the image, then: API http://127.0.0.1:8000, UI http://127.0.0.1:8501
 make logs
 make down
@@ -52,7 +53,7 @@ make down
 
 1. Open the UI and add a company by ticker: the 10-K is downloaded from SEC EDGAR and indexed (a few minutes).
 2. Ask a question about the company, or build its risk and opportunity briefing. Every claim carries a quote that code has checked.
-3. Without Docker: `make install`, then `make api` and `make ui`; filings placed in `data/raw/` (named like `aapl_10-K_2025.html`) are indexed by `make ingest`.
+3. Without Docker: `make install`, then `make api` and `make ui`; filings placed in `data/raw/` (named like `aapl_10-K_2025.html`) are indexed by `make ingest`. The first start downloads the embedding model and the reranker (about 200 MB) from Hugging Face; the Docker image already contains them.
 
 The data folder is mounted from `./data` (`FILINGLENS_DATA_DIR` changes it; the ports are `FILINGLENS_API_PORT` and `FILINGLENS_UI_PORT`). The embedding model and the reranker are inside the image, so a container starts without downloading them. `make e2e` (paid, about 0.02 USD) runs the container setup with the real model. Details: [ADR 0012](docs/adr/0012-container-image.md).
 
@@ -116,7 +117,7 @@ Each item follows from a recorded result and is a hypothesis to test, not a plan
 
 ```text
 make install   # uv sync and git hooks
-make lint type test
+make lint type test    # about 700 tests; the integration tests that need filings in data/raw/ are skipped without them
 make portfolio-charts   # SVG charts from the result files
 ```
 
