@@ -23,6 +23,7 @@ from filinglens.evals.metrics import (
     GoldSet,
     QuestionResult,
     aggregate,
+    confidence_interval,
     score_question,
     standard_error,
 )
@@ -150,6 +151,15 @@ def _aggregate_json(summary: dict[str, dict[str, Aggregate]]) -> dict[str, Any]:
     }
 
 
+INTERVAL_METRICS = ("hit@5", "mrr")
+
+
+def retrieval_intervals(results: Sequence[QuestionResult]) -> dict[str, list[float]]:
+    """95% interval of Hit@5 and MRR over the questions of one group, as [low, high]."""
+    found = {m: confidence_interval([r.scores[m] for r in results]) for m in INTERVAL_METRICS}
+    return {m: [i[0], i[1]] for m, i in found.items() if i}
+
+
 def result_document(
     results: Sequence[QuestionResult],
     *,
@@ -163,6 +173,13 @@ def result_document(
         name: standard_error([r.scores[name] for r in results])
         for name in (results[0].scores.values if results else {})
         if name in ("mrr", "hit@5", "recall@5")
+    }
+    summary["intervals"] = {
+        "overall": retrieval_intervals(results),
+        "category": {
+            c: retrieval_intervals([r for r in results if r.category == c])
+            for c in sorted({r.category for r in results})
+        },
     }
     return {
         "kind": "retrieval",
@@ -209,5 +226,23 @@ def markdown_table(document: dict[str, Any]) -> str:
     for part in ("overall", "category", "author"):
         for name, row in metrics[part].items():
             cells = " | ".join(f"{row[c]:.3f}" for c in COLUMNS)
+            lines.append(f"| {name} | {row['n']} | {cells} |")
+    if "intervals" in metrics:
+        lines += [
+            "",
+            "95% intervals of the means (Wilson for 0/1 values, bootstrap otherwise):",
+            "",
+        ]
+        lines += ["| group | n | hit@5 | mrr |", "|---|---|---|---|"]
+        groups = [("all", metrics["overall"]["all"], metrics["intervals"]["overall"])] + [
+            (c, metrics["category"][c], i) for c, i in metrics["intervals"]["category"].items()
+        ]
+        for name, row, interval in groups:
+            cells = " | ".join(
+                f"{row[m]:.2f} [{interval[m][0]:.2f}, {interval[m][1]:.2f}]"
+                if m in interval
+                else "-"
+                for m in INTERVAL_METRICS
+            )
             lines.append(f"| {name} | {row['n']} | {cells} |")
     return "\n".join(lines) + "\n"

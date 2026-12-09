@@ -5,6 +5,8 @@ from hypothesis import strategies as st
 from filinglens.evals.metrics import (
     QuestionResult,
     aggregate,
+    bootstrap_mean_interval,
+    confidence_interval,
     hit_at_k,
     precision_at_k,
     recall_at_k,
@@ -12,6 +14,7 @@ from filinglens.evals.metrics import (
     score_question,
     score_ranking,
     standard_error,
+    wilson_interval,
 )
 
 G1 = frozenset({"a", "b"})
@@ -134,6 +137,51 @@ def test_aggregate_of_nothing_has_n_zero() -> None:
 def test_standard_error() -> None:
     assert standard_error([1.0]) == 0.0
     assert standard_error([0.0, 1.0, 0.0, 1.0]) == pytest.approx(0.2886751, rel=1e-5)
+
+
+def test_wilson_interval_matches_the_textbook_values() -> None:
+    low, high = wilson_interval(2, 3)  # "2 of 3": very wide
+    assert (low, high) == pytest.approx((0.2077, 0.9385), abs=1e-3)
+    low, high = wilson_interval(10, 20)
+    assert (low, high) == pytest.approx((0.2993, 0.7007), abs=1e-3)
+
+
+def test_wilson_interval_stays_inside_zero_and_one_at_the_edges() -> None:
+    assert wilson_interval(0, 20)[0] == 0.0
+    assert wilson_interval(20, 20)[1] == 1.0
+    assert 0.8 < wilson_interval(20, 20)[0] < 1.0  # not collapsed to a point
+    assert wilson_interval(0, 0) == (0.0, 1.0)  # no data: no information
+
+
+def test_wilson_interval_rejects_impossible_counts() -> None:
+    with pytest.raises(ValueError):
+        wilson_interval(4, 3)
+
+
+def test_bootstrap_interval_is_repeatable_and_contains_the_mean() -> None:
+    values = [1.0, 0.5, 0.0, 1.0, 0.5, 1.0, 0.0, 0.5, 1.0, 1.0]
+    first = bootstrap_mean_interval(values)
+    assert first == bootstrap_mean_interval(values)  # fixed seed: the same numbers every time
+    assert first[0] <= sum(values) / len(values) <= first[1]
+    assert 0.0 <= first[0] < first[1] <= 1.0
+
+
+def test_bootstrap_interval_of_identical_values_is_a_point() -> None:
+    assert bootstrap_mean_interval([0.5, 0.5, 0.5]) == (0.5, 0.5)
+
+
+def test_bootstrap_interval_narrows_with_more_questions() -> None:
+    small = [0.0, 1.0] * 5
+    large = [0.0, 1.0] * 50
+    width = lambda v: bootstrap_mean_interval(v)[1] - bootstrap_mean_interval(v)[0]  # noqa: E731
+    assert width(large) < width(small)
+
+
+def test_the_interval_method_follows_the_values() -> None:
+    assert confidence_interval([1.0, 1.0, 0.0]) == wilson_interval(2, 3)  # all 0 or 1
+    values = [1.0, 0.5, 0.0]
+    assert confidence_interval(values) == bootstrap_mean_interval(values)
+    assert confidence_interval([]) is None
 
 
 # --- properties ------------------------------------------------------------------------------

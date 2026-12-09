@@ -45,7 +45,8 @@ answerable, 1 of 13 unanswerable).
 
 **The test run is a sanity check, not a pass/fail gate for tuning.** With 20 questions a 95%
 interval is about +-0.2, wider than the margins above. Every metric is reported with its interval
-(bootstrap over the questions, fixed seed). A result below a criterion is reported as such and
+(Wilson interval for shares of yes/no questions, bootstrap over the questions with a fixed
+seed for means of fractions; amended by the owner before the run). A result below a criterion is reported as such and
 discussed; **nothing in the system is changed after the test result has been seen**.
 
 The run, once, on a clean `main`, when the owner says so (about 0.35 USD):

@@ -12,6 +12,9 @@ from filinglens.core.schemas import Chunk, ScoredChunk
 from filinglens.evals.answers import (
     AnswerResult,
     ScopedRetriever,
+    aggregate_answers,
+    answers_document,
+    answers_markdown,
     append_result,
     load_journal,
     load_previous,
@@ -437,3 +440,59 @@ def test_a_scope_function_replaces_the_periods_of_the_record() -> None:
     run_answers([rec], retriever, FakeLLM([GOOD]), None, mode="vector", scope_fn=scope_fn)
     assert seen == ["What did tariffs cost Walmart?"]
     assert [(c, y) for c, y, _ in retriever.calls] == [("walmart", 2025), ("walmart", 2026)]
+
+
+def _scored(qid: str, category: str, answerable: bool, **kw: object) -> AnswerResult:
+    result = AnswerResult(qid, category, "external", answerable)
+    for name, value in kw.items():
+        setattr(result, name, value)
+    return result
+
+
+def test_refusals_are_reported_as_counts_and_faithful_answers_as_a_share() -> None:
+    results = [
+        _scored("q1", "numeric", True, faithfulness=1.0, correctness=1.0),
+        _scored("q2", "numeric", True, faithfulness=0.5, correctness=0.5),
+        _scored("q3", "numeric", True, refused=True, correctness=0.0, outcome="wrong_refusal"),
+        _scored("q4", "unanswerable", False, refused=True, outcome="correct_refusal"),
+        _scored("q5", "unanswerable", False, faithfulness=1.0, outcome="missed_refusal"),
+    ]
+    summary = summarize(results)
+    assert summary["wrongly_refused"] == {"count": 1, "of": 3}
+    assert summary["answered_without_answer"] == {"count": 1, "of": 2}
+    assert summary["faithful_answers"] == pytest.approx(2 / 3)  # q1, q5 of the 3 with a score
+
+
+def test_intervals_come_with_the_overall_and_every_category_numbers() -> None:
+    results = [
+        _scored("q1", "numeric", True, faithfulness=1.0, correctness=1.0, outcome="correct_answer"),
+        _scored("q2", "numeric", True, faithfulness=0.5, correctness=0.5, outcome="correct_answer"),
+        _scored("q3", "unanswerable", False, refused=True, outcome="correct_refusal"),
+    ]
+    metrics = aggregate_answers(results)
+    overall = metrics["intervals"]["overall"]
+    assert set(overall) >= {"faithfulness", "correctness", "faithful_answers", "refusal_accuracy"}
+    low, high = overall["refusal_accuracy"]  # 3 of 3 correct: a Wilson interval, not a point
+    assert 0.4 < low < 1.0 and high == 1.0
+    low, high = overall["correctness"]
+    assert low <= 0.75 <= high  # the mean of 1.0, 0.5 (refusals have no correctness here)
+    assert "numeric" in metrics["intervals"]["category"]
+
+
+def test_the_markdown_shows_intervals_and_refusal_counts() -> None:
+    results = [
+        _scored("q1", "numeric", True, faithfulness=1.0, correctness=1.0, outcome="correct_answer"),
+        _scored("q2", "unanswerable", False, refused=True, outcome="correct_refusal"),
+    ]
+    document = answers_document(
+        results,
+        dataset=Path("evals/datasets/qa_v1.jsonl"),
+        split="test",
+        config={"generator": "g", "judge": "j", "mode": "hybrid_rerank"},
+        tag="t",
+        git={"commit": "abc", "dirty": False},
+    )
+    text = answers_markdown(document)
+    assert "95% intervals" in text and "| numeric | 1 |" in text
+    assert "Wrongly refused: 0 of 1 answerable." in text
+    assert "Answered although there is no answer: 0 of 1." in text

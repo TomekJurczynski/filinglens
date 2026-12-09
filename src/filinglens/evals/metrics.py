@@ -18,6 +18,7 @@ groups. That way a strong ranking for one company cannot hide a miss for the oth
 """
 
 import math
+import random
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -164,3 +165,55 @@ def standard_error(values: Sequence[float]) -> float:
     mean = fmean(values)
     variance = sum((v - mean) ** 2 for v in values) / (len(values) - 1)
     return math.sqrt(variance / len(values))
+
+
+# --- intervals: how far a number from 20 questions can be trusted ----------------------------
+
+BOOTSTRAP_SEED = 20261209  # fixed: the same values give the same interval on every run
+BOOTSTRAP_RESAMPLES = 10_000
+
+
+def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a share of `successes` out of `n` yes/no questions.
+
+    Unlike the textbook "p +- z*se" it stays inside [0, 1] and does not shrink to a point when
+    every question succeeded (20 of 20 is still only "at least about 0.84"). That is why it is
+    used for shares of a small test split. With no data it says nothing: (0, 1)."""
+    if not 0 <= successes <= n:
+        raise ValueError("successes must be between 0 and n")
+    if n == 0:
+        return 0.0, 1.0
+    p = successes / n
+    denominator = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denominator
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def bootstrap_mean_interval(
+    values: Sequence[float],
+    *,
+    level: float = 0.95,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> tuple[float, float]:
+    """Percentile bootstrap interval of the mean of per-question scores: draw `n` questions with
+    replacement `resamples` times, take the mean of each draw, and cut the tails. The questions
+    are the unit, so a question with several documents counts once."""
+    if not values:
+        raise ValueError("an interval needs at least one value")
+    rng = random.Random(seed)
+    n = len(values)
+    means = sorted(fmean(rng.choices(values, k=n)) for _ in range(resamples))
+    tail = (1 - level) / 2
+    return means[int(tail * resamples)], means[min(resamples - 1, int((1 - tail) * resamples))]
+
+
+def confidence_interval(values: Sequence[float]) -> tuple[float, float] | None:
+    """The interval of the mean of `values`: Wilson when every value is 0 or 1 (a share),
+    bootstrap otherwise (a mean of fractions). None when there are no values."""
+    if not values:
+        return None
+    if all(v in (0.0, 1.0) for v in values):
+        return wilson_interval(round(sum(values)), len(values))
+    return bootstrap_mean_interval(values)
