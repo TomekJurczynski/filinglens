@@ -39,3 +39,10 @@ def test_the_ui_container_gets_no_model_keys() -> None:
     ui = read("docker-compose.yml").split("\n  ui:\n")[1]
     assert "env_file" not in ui
     assert "GROQ_API_KEY" not in ui and "ANTHROPIC_API_KEY" not in ui
+
+
+def test_the_image_scanner_is_pinned_to_a_commit_and_a_version() -> None:
+    # Tags of this action were moved to malicious commits in 2026 (GHSA-69fq-xp46-6x23).
+    workflow = read(".github/workflows/ci.yml")
+    assert re.search(r"uses: aquasecurity/trivy-action@[0-9a-f]{40} ", workflow)
+    assert re.search(r"^\s+version: v\d+\.\d+\.\d+", workflow, re.MULTILINE)

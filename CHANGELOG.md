@@ -6,6 +6,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- CI builds the image, starts it without a network and scans it with Trivy (ADR 0013).
 - Docker: `make up`, `make down`, `make logs` run the API and the UI from one image (non-root, healthchecks, models inside, ports on 127.0.0.1; ADR 0012). Linux installs take `torch` without CUDA.
 - Hostile document tests (a poisoned PDF, hostile file names) and a dependency audit in CI (`make audit`, ADR 0011).
 - `filinglens reindex` (`make reindex`, `make ingest`): builds a new collection beside the working one, runs a quick Hit@5 check on 10 dev questions, switches the manifest atomically and only then drops the old collection; refuses to lose documents that have no source file.

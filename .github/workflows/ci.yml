@@ -40,3 +40,38 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Builds the image (never pushed), starts it once and scans it (ADR 0013).
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t filinglens:ci .
+      - name: Image size
+        run: >
+          docker image inspect filinglens:ci --format '{{.Size}}'
+          | awk '{printf "Image size: %.2f GB\n", $1 / 1e9}'
+          | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The container starts, loads the models offline and answers
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker run -d --name api --network none -e SEC_USER_AGENT="CI ci@example.com" filinglens:ci
+          for _ in $(seq 60); do
+            state=$(docker inspect api --format '{{.State.Health.Status}}')
+            [ "$state" = healthy ] && break
+            sleep 3
+          done
+          docker logs api
+          [ "$state" = healthy ]
+          if docker logs api 2>&1 | grep -q warm_up_failed; then exit 1; fi
+          [ "$(docker exec api id -u)" != 0 ]
+      - name: Trivy (known vulnerabilities with a fix, and secrets)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0  # the default of the action has open advisories
+          image-ref: filinglens:ci
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
