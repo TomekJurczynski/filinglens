@@ -1,4 +1,4 @@
-.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down logs e2e
+.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down logs e2e portfolio-charts
 
 PYTEST_FAST = -m "not e2e and not llm"
 
@@ -60,3 +60,7 @@ logs:
 e2e:
 	docker compose build
 	uv run python scripts/e2e_compose_smoke.py
+
+# SVG charts of the recorded results into docs/portfolio/assets/charts (local, git-ignored).
+portfolio-charts:
+	uv run python scripts/make_portfolio_charts.py

@@ -105,3 +105,6 @@ torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/make_portfolio_charts.py" = ["E501"]  # SVG templates
