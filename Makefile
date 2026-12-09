@@ -1,4 +1,4 @@
-.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down logs
+.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down logs e2e
 
 PYTEST_FAST = -m "not e2e and not llm"
 
@@ -55,3 +55,8 @@ down:
 
 logs:
 	docker compose logs -f
+
+# Paid (a few cents): the container setup with the real model, see scripts/e2e_compose_smoke.py.
+e2e:
+	docker compose build
+	uv run python scripts/e2e_compose_smoke.py

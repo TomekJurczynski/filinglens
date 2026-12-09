@@ -73,7 +73,15 @@ def build(streams: list[str]) -> bytes:
     return bytes(pdf)
 
 
-for name, pages in [("mini_report.pdf", [PAGE_1, PAGE_2, PAGE_3]), ("poisoned.pdf", [POISONED])]:
-    data = build(pages)
-    (FIXTURES / name).write_bytes(data)
-    print(f"wrote {FIXTURES / name} ({len(data)} bytes)")
+def main() -> None:
+    for name, pages in [
+        ("mini_report.pdf", [PAGE_1, PAGE_2, PAGE_3]),
+        ("poisoned.pdf", [POISONED]),
+    ]:
+        data = build(pages)
+        (FIXTURES / name).write_bytes(data)
+        print(f"wrote {FIXTURES / name} ({len(data)} bytes)")
+
+
+if __name__ == "__main__":
+    main()

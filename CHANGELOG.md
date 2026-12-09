@@ -6,6 +6,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- `make e2e`: a paid smoke test of the containers with the real model, including three documents with instructions inside (results in docs/eval-history.md).
 - CI builds the image, starts it without a network and scans it with Trivy (ADR 0013).
 - Docker: `make up`, `make down`, `make logs` run the API and the UI from one image (non-root, healthchecks, models inside, ports on 127.0.0.1; ADR 0012). Linux installs take `torch` without CUDA.
 - Hostile document tests (a poisoned PDF, hostile file names) and a dependency audit in CI (`make audit`, ADR 0011).
