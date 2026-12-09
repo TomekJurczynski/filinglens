@@ -147,3 +147,6 @@ def test_result_document_has_versions_metrics_and_questions(tmp_path: Path) -> N
     assert document["metrics"]["category"]["comparison"]["hit@1"] == 1.0
     assert document["questions"][0]["groups"][W6]["mrr"] == 1.0
     assert "| comparison | 1 |" in markdown_table(document)
+    low, high = document["metrics"]["intervals"]["overall"]["hit@5"]
+    assert 0.0 <= low <= 1.0 <= high + 1e-9  # one question that hit: a wide Wilson interval
+    assert "95% intervals" in markdown_table(document)

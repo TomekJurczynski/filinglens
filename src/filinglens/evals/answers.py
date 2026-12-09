@@ -55,7 +55,7 @@ from filinglens.evals.judges import (
     judge_faithfulness,
     refusal_outcome,
 )
-from filinglens.evals.metrics import standard_error
+from filinglens.evals.metrics import confidence_interval, standard_error
 from filinglens.evals.runner import dataset_sha256, git_state
 
 log = structlog.get_logger()
@@ -475,7 +475,18 @@ def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
         # so a system that refuses a lot cannot hide behind (or be blamed through) one number
         "correctness_answered": _mean([r.correctness for r in done if not r.refused]),
         "correctness_answerable": _mean([r.correctness for r in answerable]),
+        # share of answers with no unsupported claim (faithfulness exactly 1.0)
+        "faithful_answers": _mean(
+            [float(r.faithfulness == 1.0) for r in done if r.faithfulness is not None]
+        ),
         "refusal_accuracy": _mean([float(r.outcome.startswith("correct")) for r in done]),
+        # refusals as counts: the test split has about 3 unanswerable questions, a percentage
+        # would claim a precision it does not have (ADR 0010)
+        "wrongly_refused": {"count": sum(r.refused for r in answerable), "of": len(answerable)},
+        "answered_without_answer": {
+            "count": sum(not r.refused for r in unanswerable),
+            "of": len(unanswerable),
+        },
         "false_refusal_rate": _mean([float(r.refused) for r in answerable]),
         "missed_refusal_rate": _mean([float(not r.refused) for r in unanswerable]),
         "citation_validity": citation_validity(kept, given - kept),
@@ -486,6 +497,32 @@ def summarize(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "answers_with_number_scope_mismatch": sum(1 for r in done if r.number_scope_mismatch),
         "answers_with_interpretation_beyond_evidence": sum(1 for r in done if r.interpretations),
         "cost_usd": sum(r.generator_cost + r.judge_cost for r in done),
+    }
+
+
+def _interval_values(results: Sequence[AnswerResult]) -> dict[str, list[float]]:
+    """The per-question values behind the headline metrics of one group (errors left out)."""
+    done = [r for r in results if not r.error]
+    return {
+        "faithfulness": [r.faithfulness for r in done if r.faithfulness is not None],
+        "faithful_answers": [
+            float(r.faithfulness == 1.0) for r in done if r.faithfulness is not None
+        ],
+        "correctness": [r.correctness for r in done if r.correctness is not None],
+        "refusal_accuracy": [float(r.outcome.startswith("correct")) for r in done],
+    }
+
+
+def answer_intervals(results: Sequence[AnswerResult]) -> dict[str, list[float]]:
+    """95% interval of each headline metric of one group, as [low, high]."""
+    found = {
+        name: confidence_interval(values) for name, values in _interval_values(results).items()
+    }
+    return {
+        name: [low, high]
+        for name, interval in found.items()
+        if interval
+        for low, high in [interval]
     }
 
 
@@ -502,6 +539,10 @@ def aggregate_answers(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "category": {name: summarize(rows) for name, rows in groups["category"].items()},
         "author": {name: summarize(rows) for name, rows in groups["author"].items()},
         "refusals": refusal_breakdown(results),
+        "intervals": {
+            "overall": answer_intervals(results),
+            "category": {name: answer_intervals(rows) for name, rows in groups["category"].items()},
+        },
         "standard_error": {
             "faithfulness": standard_error(
                 [r.faithfulness for r in results if r.faithfulness is not None]
@@ -560,6 +601,43 @@ def _cell(value: float | None) -> str:
     return "-" if value is None else f"{value:.3f}"
 
 
+_INTERVAL_COLUMNS = ("faithfulness", "faithful_answers", "correctness", "refusal_accuracy")
+
+
+def _span(value: float | None, interval: Sequence[float] | None) -> str:
+    if value is None or interval is None:
+        return "-"
+    return f"{value:.2f} [{interval[0]:.2f}, {interval[1]:.2f}]"
+
+
+def _intervals_markdown(metrics: dict[str, Any]) -> list[str]:
+    """Value with its 95% interval per group, and the refusals as counts (ADR 0010)."""
+    if "intervals" not in metrics:  # a result file from before the intervals
+        return []
+    overall = metrics["overall"]
+    wrong, missed = overall["wrongly_refused"], overall["answered_without_answer"]
+    lines = [
+        "",
+        "95% intervals (Wilson for shares, bootstrap for means; n is small, read them as wide):",
+        "",
+        "| group | n | " + " | ".join(_INTERVAL_COLUMNS) + " |",
+        "|---|---|" + "---|" * len(_INTERVAL_COLUMNS),
+    ]
+    rows = [("all", overall, metrics["intervals"]["overall"])] + [
+        (name, metrics["category"][name], interval)
+        for name, interval in metrics["intervals"]["category"].items()
+    ]
+    for name, row, interval in rows:
+        cells = " | ".join(_span(row[c], interval.get(c)) for c in _INTERVAL_COLUMNS)
+        lines.append(f"| {name} | {row['n']} | {cells} |")
+    lines += [
+        "",
+        f"Wrongly refused: {wrong['count']} of {wrong['of']} answerable. "
+        f"Answered although there is no answer: {missed['count']} of {missed['of']}.",
+    ]
+    return lines
+
+
 def answers_markdown(document: dict[str, Any]) -> str:
     cfg, metrics = document["config"], document["metrics"]
     title = (
@@ -579,6 +657,7 @@ def answers_markdown(document: dict[str, Any]) -> str:
         for name, row in rows.items():
             cells = " | ".join(_cell(row[c]) for c in _COLUMNS)
             lines.append(f"| {name} | {row['n']} | {cells} | {row['cost_usd']:.3f} |")
+    lines += _intervals_markdown(metrics)
     refusals = metrics.get("refusals")
     if refusals and refusals["by_cause"]:
         lines += ["", "Refusals of answerable questions, by cause:", ""]
