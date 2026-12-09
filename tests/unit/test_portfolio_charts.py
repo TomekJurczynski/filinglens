@@ -83,3 +83,10 @@ def test_intervals_surround_the_values_and_the_svg_has_no_secrets() -> None:
                 assert low <= value <= high or (low == high == 0.0)
         svg = charts.render(chart)
         assert svg.startswith("<svg") and not re.search(r"\S+@\S+\.\S+", svg)
+
+
+@pytest.mark.parametrize("name", ["answers", "retrieval"])
+def test_the_charts_used_by_the_readme_are_the_generated_ones(name: str) -> None:
+    chart = next(c for c in CHARTS if c.name == name)
+    shipped = (ROOT / "docs" / "assets" / f"{name}.svg").read_text(encoding="utf-8")
+    assert shipped == charts.render(chart), "run `make portfolio-charts` and copy it to docs/assets"
