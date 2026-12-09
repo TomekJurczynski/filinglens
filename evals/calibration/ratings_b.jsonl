@@ -1,0 +1,15 @@
+{"question_id": "q006", "correctness": 0.5, "faithful": true}
+{"question_id": "q008", "correctness": 1.0, "faithful": true}
+{"question_id": "q016", "correctness": 1.0, "faithful": true}
+{"question_id": "q023", "correctness": 0.0, "faithful": false}
+{"question_id": "q027", "correctness": 1.0, "faithful": true}
+{"question_id": "q033", "correctness": 0.5, "faithful": false}
+{"question_id": "q036", "correctness": 0.0, "faithful": false}
+{"question_id": "q047", "correctness": 1.0, "faithful": true}
+{"question_id": "q059", "correctness": 0.5, "faithful": true}
+{"question_id": "q068", "correctness": 1.0, "faithful": true}
+{"question_id": "q081", "correctness": 1.0, "faithful": true}
+{"question_id": "q086", "correctness": 1.0, "faithful": true}
+{"question_id": "q088", "correctness": 1.0, "faithful": true}
+{"question_id": "q094", "correctness": 1.0, "faithful": true}
+{"question_id": "q100", "correctness": 0.5, "faithful": true}

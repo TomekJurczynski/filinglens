@@ -41,3 +41,9 @@ coverage.xml
 evals/results/journals/
 evals/agent/full/
 evals/cache/
+
+# judge outputs hold excerpts of filings: local only (ratings*.jsonl are tracked)
+evals/calibration/sample*.jsonl
+evals/calibration/rejudged*.jsonl
+evals/calibration/haiku/
+evals/calibration/sonnet/
