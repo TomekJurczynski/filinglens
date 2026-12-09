@@ -68,3 +68,13 @@ def test_env_example_is_valid_once_the_user_agent_is_filled_in(
     monkeypatch.setenv("SEC_USER_AGENT", UA)
     settings = Settings(_env_file=ROOT / ".env.example")
     assert settings.chunk_overlap < settings.chunk_size
+
+
+def test_a_value_that_is_only_a_comment_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `docker compose` reads "API_KEY=      # empty = no auth" from env_file as the value
+    # "# empty = no auth"; python-dotenv reads it as "". Both must mean the same.
+    monkeypatch.setenv("API_KEY", "# empty = no authorization")
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "  # optional")
+    monkeypatch.setenv("LLM_SEED", "# optional: an integer")
+    s = make()
+    assert (s.api_key, s.llm_fallback_model, s.llm_seed) == ("", "", None)

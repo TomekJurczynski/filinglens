@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -151,6 +151,19 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _comment_only_values_are_unset(cls, data: Any) -> Any:
+        """`docker compose` and `docker run --env-file` read "KEY=   # note" as the value
+        "# note" (python-dotenv reads ""), which would switch API_KEY on with a public value."""
+        if not isinstance(data, dict):
+            return data
+        return {
+            name: value
+            for name, value in data.items()
+            if not (isinstance(value, str) and value.lstrip().startswith("#"))
+        }
 
     @field_validator("sec_user_agent")
     @classmethod

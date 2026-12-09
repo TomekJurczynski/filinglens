@@ -24,6 +24,7 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "structlog>=26.1.0",
     "tenacity>=9.2.1",
+    "torch>=2.15.0",
     "typer>=0.29.3",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -95,3 +96,12 @@ name = "cz_conventional_commits"
 
 [tool.uv]
 default-groups = ["dev", "ui"]
+
+# Linux (the Docker image and CI) gets torch without CUDA, which saves gigabytes (ADR 0012).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

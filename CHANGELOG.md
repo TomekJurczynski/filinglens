@@ -6,6 +6,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- Docker: `make up`, `make down`, `make logs` run the API and the UI from one image (non-root, healthchecks, models inside, ports on 127.0.0.1; ADR 0012). Linux installs take `torch` without CUDA.
 - Hostile document tests (a poisoned PDF, hostile file names) and a dependency audit in CI (`make audit`, ADR 0011).
 - `filinglens reindex` (`make reindex`, `make ingest`): builds a new collection beside the working one, runs a quick Hit@5 check on 10 dev questions, switches the manifest atomically and only then drops the old collection; refuses to lose documents that have no source file.
 - `/ready` also reports models that failed to load at startup (they are now loaded when the server starts), a missing `LLM_MODEL`, an unwritable data folder and companies without chunks.
@@ -19,6 +20,7 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A setting written as `KEY=   # comment` is unset also when Docker reads the file (compose took the comment as the value, which switched `API_KEY` on with the text of `.env.example`).
 - Document text can no longer open or close a `<facts>` or `<company>` block of a prompt (only `<document>` was neutralised).
 - A company known only from an uploaded PDF was `404` on `/ask`, `/report` and `/compare`: the ticker was guessed from the file name.
 
