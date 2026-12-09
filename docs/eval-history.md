@@ -2,7 +2,7 @@
 
 Every row says which commit, dataset split and models produced it. Result files are in
 `evals/results/` (JSON for machines, Markdown for people). All numbers below are on the **dev**
-split (80 questions of `qa_v1.jsonl`); the 20 test questions are untouched until the final report.
+split (80 questions of `qa_v1.jsonl`); the 20 test questions were used once for the final report (see the end).
 
 ## Stage 3 baseline (v0.3.0)
 
@@ -897,8 +897,30 @@ only makes sense on a larger question set. No more paid runs now.
 
 ## The frozen test split (2026-12-08)
 
-The test split (20 questions, `eval-answers --split test --final`) has not been used. One final
-rung 1 run on it is planned for the end of stage 5, before the portfolio work. It is not run yet.
+The test split was used once, on 2026-12-09, see the next section.
+
+## 2026-12-09: the test split, one run (release 1.0.0)
+
+Rung 1 as shipped: per-company retrieval, 6 chunks, `qa_v4` with facts, citation guard; generator
+gpt-oss-120b, judge claude-sonnet-5-5 (faithfulness prompt v3); commit 1fe76de; cost 0.351 USD.
+Run once, no repetition, nothing changed afterwards. Files: `evals/results/2026-12-09_1fe76de_*_test-final.*`.
+Intervals are 95% (Wilson for shares, bootstrap for means); with 17-20 questions they are about +-0.2,
+so this is a sanity check against ADR 0010, not a tuning gate.
+
+| Metric | Test (interval) | Dev | ADR 0010 criterion | Spec target |
+| --- | --- | --- | --- | --- |
+| Hit@5 (17 answerable) | 0.82 [0.59, 0.94] | 0.754 | >= 0.65 ok | 0.95 not met |
+| MRR | 0.59 [0.41, 0.77] | 0.614 | >= 0.51 ok | 0.80 not met |
+| Correctness | 0.70 [0.53, 0.88] | 0.700 | >= 0.60 ok | 0.80 not met |
+| Faithfulness (fraction) | 0.96 [0.89, 1.00] | 0.941 | >= 0.89 ok | 0.95 met, interval reaches 0.89 |
+| Answers with no unsupported claim | 0.88 [0.66, 0.97] | 0.851 | >= 75% ok | - |
+| Wrongly refused | 1 of 17 | 0.075 | counts only | - |
+| Answered although no answer | 0 of 3 | 1 of 13 | counts only | 0.90 met |
+| Citations to sources that do not exist | 0 | 0 | 0 ok | 0 met |
+
+The guard dropped 4 quotes that were not in the cited chunk (`quote_not_found`); none reached an answer.
+Weakest categories (n is 2-5, read as direction only): owner questions (correctness 0.25, n=2), comparison
+(0.50, n=2), adversarial (0.50, n=2). The one wrong refusal was `guard:no_citations`.
 
 ## 2026-12-09: instructions inside documents (real model, containers)
 

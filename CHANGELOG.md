@@ -4,7 +4,15 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-09
+
+First stable release: the API of 0.5.0 is now stable. Quality is stated in the README ("Known
+limitations"); the targets of the spec for retrieval and correctness are not met.
+
 ### Added
+
+- Final reports carry 95% intervals (Wilson for shares, seeded bootstrap for means) and refusals as counts (ADR 0010).
+- One run on the test split (docs/eval-history.md): Hit@5 0.82, MRR 0.59, correctness 0.70, faithfulness 0.96.
 
 - `make e2e`: a paid smoke test of the containers with the real model, including three documents with instructions inside (results in docs/eval-history.md).
 - CI builds the image, starts it without a network and scans it with Trivy (ADR 0013).
