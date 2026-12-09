@@ -7,6 +7,7 @@ vulnerability that is not listed below. A line in `ACCEPTED` needs a reason that
 test tests/unit/test_audit_assumptions.py guards the one used today.
 """
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,12 @@ ACCEPTED = {
     "PYSEC-2026-3814": "server only: code injection by an authenticated user (CVE-2026-45833)",
     "PYSEC-2026-3815": "server only: RBAC provider ignores the tenant (CVE-2026-45831)",
 }
+
+
+def public_versions(requirements: str) -> str:
+    """ "torch==2.15.0+cpu" -> "torch==2.15.0": the advisory database knows the public version only,
+    and pip-audit would skip the CPU build without failing. Hashes are not verified here."""
+    return re.sub(r"(?m)^([A-Za-z0-9_.-]+==[^\s;+]+)\+[A-Za-z0-9.]+", r"\g<1>", requirements)
 
 
 def main() -> int:
@@ -43,6 +50,9 @@ def main() -> int:
             ],
             cwd=ROOT,
             check=True,
+        )
+        requirements.write_text(
+            public_versions(requirements.read_text(encoding="utf-8")), encoding="utf-8"
         )
         command = [sys.executable, "-m", "pip_audit", "-r", str(requirements)]
         command += ["--require-hashes", "--disable-pip"]
