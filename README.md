@@ -4,6 +4,21 @@ Due diligence assistant over SEC 10-K filings. It produces risk and opportunity 
 
 Work in progress: see `docs/04-build-plan.md` for the build plan and `AGENTS.md` for the working rules.
 
+## Docker
+
+```sh
+cp .env.example .env   # set SEC_USER_AGENT, LLM_MODEL and the provider key
+make up                # builds the image, then: API http://127.0.0.1:8000, UI http://127.0.0.1:8501
+make logs
+make down
+```
+
+The data folder is mounted from `./data` (`FILINGLENS_DATA_DIR` changes it; the ports are
+`FILINGLENS_API_PORT` and `FILINGLENS_UI_PORT`). A fresh install has no index: add a company in the
+UI (it downloads the filing from SEC EDGAR), or put filings in `data/raw/` and run
+`docker compose run --rm api filinglens ingest`. The embedding model and the reranker are inside the
+image, so a container starts without downloading them. Details: [ADR 0012](docs/adr/0012-container-image.md).
+
 ## API
 
 `make api` serves FastAPI on localhost; `make ui` serves the Streamlit client.

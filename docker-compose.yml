@@ -1,0 +1,54 @@
+# `make up` starts the API on http://127.0.0.1:8000 and the UI on http://127.0.0.1:8501.
+# Keys come from .env at run time and are never part of the image.
+name: filinglens
+
+services:
+  api:
+    build: .
+    image: filinglens:local
+    env_file:
+      - path: ${FILINGLENS_ENV_FILE:-.env}
+        required: false
+    environment:
+      # Paths inside the container; they win over what .env says for local runs.
+      DATA_DIR: /app/data
+      CHROMA_DIR: /app/data/index/chroma
+      FACTS_DB: /app/data/index/facts.sqlite
+      EDGAR_CACHE_DIR: /app/data/cache/edgar
+      TRACE_DIR: /app/data/traces
+      HF_HOME: /opt/hf
+    volumes:
+      - ${FILINGLENS_DATA_DIR:-./data}:/app/data
+    ports:
+      - "127.0.0.1:${FILINGLENS_API_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  ui:
+    image: filinglens:local
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - streamlit
+      - run
+      - /app/.venv/lib/python3.12/site-packages/filinglens/ui/streamlit_app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    # Only what the UI needs: no model keys reach this container.
+    environment:
+      API_BASE_URL: http://api:8000
+      API_KEY: ${API_KEY:-}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+    volumes:
+      - ./evals/results:/app/evals/results:ro
+    ports:
+      - "127.0.0.1:${FILINGLENS_UI_PORT:-8501}:8501"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"
+    restart: unless-stopped

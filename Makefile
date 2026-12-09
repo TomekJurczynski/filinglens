@@ -1,4 +1,4 @@
-.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down
+.PHONY: install lint type test smoke audit test-all api ingest eval eval-compare reindex up down logs
 
 PYTEST_FAST = -m "not e2e and not llm"
 
@@ -46,6 +46,12 @@ ingest:
 reindex:
 	uv run filinglens reindex
 
-# Targets below are created in later increments (see docs/04-build-plan.md).
-up down:
-	@echo "make $@ is not implemented yet: it belongs to a later increment" && exit 1
+# The API on http://127.0.0.1:8000 and the UI on http://127.0.0.1:8501, in containers.
+up:
+	docker compose up --build -d
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f
