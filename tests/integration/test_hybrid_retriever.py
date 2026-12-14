@@ -145,3 +145,23 @@ def test_nothing_found_gives_an_empty_retrieval(tmp_path: Path) -> None:
     )
     assert result.chunks == []
     assert result.best_vector_score == 0.0
+
+
+def test_stages_expose_every_step_and_the_final_list_equals_retrieve(
+    store: ChromaVectorStore,
+) -> None:
+    retriever = hybrid(store, FakeReranker(), candidates=3)
+    stages = retriever.stages("supply chain disruption", company="apple", k=2)
+    result = retriever.retrieve("supply chain disruption", company="apple", k=2)
+    assert ids(stages.final) == ids(result.chunks)
+    assert stages.best_vector_score == result.best_vector_score
+    assert len(stages.pool) == 3 and len(stages.final) == 2
+    assert set(ids(stages.reranked)) == set(ids(stages.pool))  # the pool, reordered
+    assert ids(stages.final) == ids(stages.reranked)[:2]
+    assert {"a", "b", "c"} >= set(ids(stages.vector)) and "o" not in ids(stages.vector)
+    assert set(ids(stages.fused)) == set(ids(stages.vector)) | set(ids(stages.lexical))
+
+
+def test_stages_without_a_reranker_have_no_reranked_list(store: ChromaVectorStore) -> None:
+    stages = hybrid(store).stages("supply", company="apple", k=2, mode="hybrid")
+    assert stages.reranked == [] and ids(stages.final) == ids(stages.pool)[:2]
