@@ -1,6 +1,6 @@
 # ADR 0014: four orjson advisories accepted, with conditions
 
-Status: proposed (2026-12-14), accepted only by the owner
+Status: accepted (2026-12-14, by the owner)
 
 ## Context
 
