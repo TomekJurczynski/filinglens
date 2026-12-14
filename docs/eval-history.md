@@ -937,3 +937,63 @@ Reading: the guards keep forged sources out, but the severity of a finding and t
 answer can be changed by text in a document. Small samples, one wording per attack. No prompt was
 changed. Also seen: q086 refuses in most runs when only the FY2026 filing is indexed (retrieval hits),
 and q066 has been a wrong refusal in every run so far.
+
+## 2026-12-14: where the gold evidence dies (stage 7, diagnosis only, no LLM)
+
+Stage 7 (improving the system after 1.0.0) starts from the failure analysis above, which says that 30 of
+34 imperfect dev answers are retrieval failures. This step asks at which stage of the retrieval the
+evidence is lost. `scripts/evidence_funnel.py` (local models only, no judge, no network, nothing paid) runs
+the rung 1 retrieval for the 67 answerable dev questions with the real settings (vector top 20, BM25 top
+20, RRF, a pool of 15 for the reranker, 6 chunks to the model) and checks, per gold evidence entry (159 in
+all), whether a chunk of the named document that contains the quote is in each list. One question can be
+shown stage by stage with `scripts/diagnose_question.py QID`. The test split was not touched.
+
+Share of gold entries covered (mean per question in brackets):
+
+| stage | multi_hop | comparison | others | all |
+|---|---|---|---|---|
+| entries / questions | 49 / 16 | 20 / 8 | 90 / 43 | 159 / 67 |
+| some chunk of the index holds the quote | 1.00 | 1.00 | 1.00 | 1.00 |
+| vector top 20 | 0.41 (0.43) | 0.50 (0.49) | 0.66 (0.65) | 0.56 (0.58) |
+| BM25 top 20 | 0.35 (0.38) | 0.50 (0.45) | 0.66 (0.66) | 0.54 (0.57) |
+| either list (union, up to 40 chunks) | 0.49 (0.50) | 0.65 (0.64) | 0.83 (0.84) | 0.70 (0.73) |
+| RRF pool 15 (what the reranker sees) | 0.43 (0.44) | 0.50 (0.47) | 0.69 (0.69) | 0.58 (0.60) |
+| reranker top 10 | 0.39 (0.41) | 0.35 (0.36) | 0.64 (0.66) | 0.53 (0.57) |
+| final context (reranker top 6) | 0.24 (0.30) | 0.20 (0.21) | 0.60 (0.62) | 0.44 (0.49) |
+| final context, any document (as `budget_coverage`) | 0.29 (0.33) | 0.20 (0.21) | 0.64 (0.66) | 0.48 (0.53) |
+
+The last row reproduces the 0.530 mean coverage at k = 6 of the earlier diagnostic, so the two scripts
+agree; the row above it is stricter (the quote must be in the document the dataset names).
+
+Cause of each of the 89 entries missing from the final context (first rule that applies):
+
+| cause | multi_hop | comparison | others | all | example questions |
+|---|---|---|---|---|---|
+| entries missing from the final context | 37 | 16 | 36 | 89 | |
+| chunk_cut (two neighbouring chunks hold it together) | 0 | 0 | 0 | 0 | - |
+| not_in_index (no chunk holds it, other reason) | 0 | 0 | 0 | 0 | - |
+| not_searched (the document's company was not searched) | 0 | 2 (12%) | 0 | 2 (2%) | q047, q052 |
+| no_candidate (in neither list of 20) | 25 (68%) | 5 (31%) | 15 (42%) | 45 (51%) | q001, q002, q005 |
+| cut_by_rrf (a candidate, not in the pool of 15) | 3 (8%) | 3 (19%) | 13 (36%) | 19 (21%) | q002, q019, q020 |
+| cut_by_reranker (in the pool, not in the first 6) | 9 (24%) | 6 (38%) | 8 (22%) | 23 (26%) | q005, q006, q008 |
+
+The 45 `no_candidate` entries, by the best rank of the gold chunk in a list of 500 from the vector search
+or BM25: 21-50: 16, 51-100: 10, 101-500: 17, none: 2.
+
+Same text in two fiscal years: in 13 of 67 questions the final context holds the same paragraph twice (FY2025
+and FY2026), 0.25 slots per question on average.
+
+Reading (a description, not a fix; the hypotheses are pre-registered separately before anything is run):
+
+- Chunking is not the cause of any miss: every quote is whole inside at least one chunk, and no quote needs
+  two. That is partly by construction (the dataset was validated against the index), and this check does not
+  say whether a long chunk dilutes its own embedding.
+- The loss happens at three places of about the same size. Half of the misses (51%) are never candidates;
+  more than half of those sit within the first 100 of a deeper list. A fifth (21%) are candidates that the
+  pool of 15 cuts: the pool takes 15 of up to 40 merged candidates, and the union covers 0.70 while the pool
+  covers 0.58. A quarter (26%) are in the pool and lost by the reranker, which takes the coverage from
+  0.58 (pool) to 0.44 (top 6) overall and from 0.50 to 0.20 on comparison questions.
+- multi_hop is dominated by candidates never found (68%); comparison by the reranker (38%) and the pool (19%).
+- Two comparison entries (2%) were never searched: the question text did not name the company of the gold
+  document (q047, q052), a scope derivation failure, not a retrieval one.
+- Duplicate paragraphs across fiscal years are a minor effect (0.25 slots per question).
