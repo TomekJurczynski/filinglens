@@ -1172,3 +1172,39 @@ What the numbers do not show, read after the verdict:
 
 **Decision: nothing is adopted and no default changes.** By the registered reading, the configuration is the
 v1.1 candidate; whether it is better is decided on the held-out set.
+
+## Pre-registered: stage 7 free hypotheses H8, H6, H7 (decided 2026-12-14, before any run)
+
+Retrieval only, no LLM, no judge. Dev is a diagnostic: it has been used many times, so no pass here says
+that a configuration is better. That is decided once, on the held-out set.
+
+**Hypotheses, in this order**
+
+- **H8:** the query instruction of BGE, `Represent this sentence for searching relevant passages: `, is put in
+  front of the text that is embedded for a query. Checked in the model card of the pinned revision
+  (`bge-small-en-v1.5`): the instruction is for queries only, never for passages; for v1.5 the card expects
+  only a small difference and says to choose by measurement. BM25 and the reranker get the query as it is.
+  No download, no re-index.
+- **H6:** embedding model `BAAI/bge-base-en-v1.5`, same chunks, its own index outside `data/`. It uses the
+  query instruction if H8 survives (the other setting is reported, not judged). `bge-large-en-v1.5` is run
+  only if base has a final coverage gain of at least 0.02 with more wins than losses.
+- **H7:** reranker `cross-encoder/ms-marco-MiniLM-L-12-v2` in place of L-6 (`bge-reranker-base` is skipped:
+  expected to be over the latency limit).
+
+**Measure:** share of the gold entries found, mean per question, on the 67 answerable dev questions, at each
+stage: vector list (top 20), BM25 list (top 20), pool (15), reranker's top k, context.
+
+**Gate, the same for each** (as gate 1 with 6 chunks), against the configuration of the survivors so far
+(for H8: today's default): final coverage **+0.05** or more; wins >= 5 and >= 1.5 x losses; categories other
+than multi_hop and comparison not below -0.02; context <= 1.2 x today's; median reranker time <= 1.5 s per
+question.
+
+**Relevance threshold (H8, H6):** a new query or embedding changes the cosine, so
+`scripts/relevance_distribution.py` is run with the rule registered for the context prefix: 0.63 is kept if
+all 12 off-topic questions are below it and all answerable dev questions at or above it; else the midpoint of
+the gap (0.01) is the threshold; if the groups overlap, the variant does not survive.
+
+**Survivor** = passes the gate, has a threshold, and does not lower final coverage when added to the v1.1
+candidate (blend 0.3, 8 chunks). The combined candidate is today's default plus blend 0.3, 8 chunks and the
+survivors; it is evaluated once on the frozen held-out set against rung 1, with intervals, by a rule
+registered before that run. Nothing changes a default before that.
