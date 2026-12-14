@@ -1255,3 +1255,47 @@ re-index is needed.
 **v1.1 candidate, combined:** blend 0.3, 8 chunks, `bge-base-en-v1.5` (`a5beb1e`) without the query
 instruction, threshold 0.60; all of it is configuration. Not adopted; no default changes. It goes to the
 held-out set once, after the set is frozen, under a rule registered before that run.
+
+## 2026-12-14: decisions on the free hypotheses (owner)
+
+This replaces the combined candidate of the section above.
+
+- **v1.1 candidate: blend 0.3 with 8 chunks per company, nothing else.** bge-small, threshold 0.63.
+- **bge-base (H6): measured, not adopted.** 7 wins and 7 losses on top of the candidate, it needs a re-index, a
+  bigger image and a threshold of 0.60 with a margin of about 0.02. It stays available through configuration
+  (`EMBED_MODEL`, `EMBED_MODEL_REVISION`, `MIN_RELEVANCE_SCORE`, then `make reindex`).
+- **H8 (query instruction), H7 (L-12 reranker) and bge-large: rejected.**
+
+## Pre-registered: held-out comparison, default against the v1.1 candidate (decided 2026-12-14, before any run)
+
+**Set:** `evals/datasets/heldout_v2.jsonl`, 72 questions as described under gate 2. It is written outside the
+coding session, which never reads it. When the owner says it is ready, it is committed unread and the SHA-256
+of the committed bytes (LF line endings) is recorded here, before any run.
+
+**Systems**, each run once on the same commit and the same questions, no re-run to improve:
+
+- default (rung 1): 6 chunks per company, no blend;
+- candidate: `RERANK_BLEND=0.3`, `TOP_K_FINAL=8`.
+
+Everything else is identical: gpt-oss-120b, prompt `qa_v4` with XBRL facts, company scoping, bge-small,
+threshold 0.63, judge claude-sonnet-5-5 (faithfulness prompt v3).
+
+**Accept the candidate only if all of:**
+
+1. paired correctness: wins >= 1.5 x losses (a win is a higher judge score on the same question);
+2. binary faithfulness (share of judged answers with no unsupported claim) not lower than the default by more
+   than 3 percentage points;
+3. wrongly refused answerable questions (count): at most 1 more than the default;
+4. missed refusals (count): at most 1 more than the default;
+5. generator cost per question at most 2 x the default's.
+
+**Reported, not gating:** 95% intervals (Wilson for shares, seeded bootstrap for means and for the paired
+difference in correctness), and binary faithfulness on the questions answered in both runs.
+
+**Budget:** cap 1.5 USD per run (judge 1.3, generator 0.2), about 1.25 USD per run expected. No paid run without
+the owner's go. If a cap or the credit stops a run, the number of saved questions is reported and the session
+waits; on the owner's go only the missing questions are run. A failed or unfinished question means no verdict.
+
+**After the verdict.** Accepted: a small PR changes the two defaults (configuration only), puts the held-out
+numbers of both systems into the README results (dev marked as diagnostic only), adds the CHANGELOG entry, and
+`v1.1.0` is tagged. Not accepted: the negative result is recorded here and the defaults stay.
