@@ -6,6 +6,8 @@ One step is run at a time, on top of the configuration adopted so far (--pool, -
     h2  RRF pool before the reranker: 30, 40
     h1  candidate lists (vector and BM25) deeper than 20: 50, 100
     h5  order the pool by a blend of RRF rank and reranker rank (weight 0.3, 0.5), 6 and 8 chunks
+    h3  two of a company's slots for each of its two fiscal years, when the question spans two years
+    h4  a separate retrieval for each of those (company, year) pairs, the slots split between them
 
 For every variant the script prints the coverage of the gold evidence (mean per question, the
 strict test of scripts/evidence_funnel.py), the size of the context, the reranker time and the
@@ -50,10 +52,12 @@ class Config:
     pool: int = 15  # merged candidates handed to the reranker
     blend: float = 0.0  # weight of the RRF rank; 0 = the reranker order alone
     k: int = 6  # chunks per company in the final context
+    years: str = ""  # "" = as today, "slots" (H3) or "split" (H4)
 
     @property
     def label(self) -> str:
-        return f"depth {self.depth}, pool {self.pool}, blend {self.blend}, k {self.k}"
+        extra = f", years {self.years}" if self.years else ""
+        return f"depth {self.depth}, pool {self.pool}, blend {self.blend}, k {self.k}{extra}"
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,21 @@ def blend(pool: Sequence[str], reranked: Sequence[str], weight: float, k: int) -
     return order[:k]
 
 
+def year_slots(
+    ranked: Sequence[tuple[str, int]], years: Sequence[int], *, minimum: int, k: int
+) -> list[str]:
+    """H3: `ranked` is (chunk id, fiscal year) best first. The best `minimum` of each year are taken
+    first, the rest of the `k` slots go to the best remaining; the ranked order is kept."""
+    taken: set[str] = set()
+    for year in years:
+        taken.update([cid for cid, y in ranked if y == year][: min(minimum, k // len(years))])
+    for cid, _ in ranked:
+        if len(taken) >= k:
+            break
+        taken.add(cid)
+    return [cid for cid, _ in ranked if cid in taken]
+
+
 class TimedReranker:
     def __init__(self, inner: Reranker) -> None:
         self.inner = inner
@@ -143,6 +162,10 @@ def variants(step: str, base: Config) -> list[Config]:
         return [change(pool=30), change(pool=40)]
     if step == "h1":
         return [change(depth=50), change(depth=100)]
+    if step == "h3":
+        return [change(years="slots")]
+    if step == "h4":
+        return [change(years="split")]
     return [change(blend=w, k=k) for k in (6, 8) for w in (0.3, 0.5)]
 
 
@@ -162,6 +185,11 @@ class Experiment:
             indexed,
             {c: [y for y, _ in self.deps.periods_of(manifest, c)] for c in indexed},
             per_document=False,
+        )
+        self.year_scope = scope_function(
+            indexed,
+            {c: [y for y, _ in self.deps.periods_of(manifest, c)] for c in indexed},
+            per_document=True,
         )
         self.records: list[QARecord] = [
             r
@@ -188,18 +216,29 @@ class Experiment:
             either: list[Chunk] = []
             pool: list[Chunk] = []
             final: list[Chunk] = []
+            scoped = self.year_scope(record.question)
             for company in dict.fromkeys(c for c, _ in self.scope(record.question)):
-                stages = retriever.stages(record.question, company=company, k=config.k)
-                either += [h.chunk for h in stages.vector + stages.lexical]
-                pool += [h.chunk for h in stages.pool]
-                by_id = {h.chunk.chunk_id: h.chunk for h in stages.pool}
-                chosen = blend(
-                    [h.chunk.chunk_id for h in stages.pool],
-                    [h.chunk.chunk_id for h in stages.reranked],
-                    config.blend,
-                    config.k,
-                )
-                final += [by_id[c] for c in chosen]
+                years = sorted({y for c, y in scoped if c == company and y is not None})
+                if config.years == "split" and len(years) >= 2:
+                    searches = [(y, config.k // len(years)) for y in years]
+                else:
+                    searches = [(None, config.k)]
+                for year, size in searches:
+                    stages = retriever.stages(record.question, company=company, k=size, year=year)
+                    either += [h.chunk for h in stages.vector + stages.lexical]
+                    pool += [h.chunk for h in stages.pool]
+                    by_id = {h.chunk.chunk_id: h.chunk for h in stages.pool}
+                    order = blend(
+                        [h.chunk.chunk_id for h in stages.pool],
+                        [h.chunk.chunk_id for h in stages.reranked],
+                        config.blend,
+                        len(by_id),
+                    )
+                    if config.years == "slots" and len(years) >= 2:
+                        ranked = [(c, by_id[c].year) for c in order]
+                        final += [by_id[c] for c in year_slots(ranked, years, minimum=2, k=size)]
+                    else:
+                        final += [by_id[c] for c in order[:size]]
             group = record.category if record.category in ("multi_hop", "comparison") else "others"
             rows.append(
                 Row(
@@ -246,7 +285,7 @@ def table(name: str, rows: Sequence[Row], today: Sequence[Row], verdict: Verdict
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("step", choices=["h2", "h1", "h5"])
+    parser.add_argument("step", choices=["h2", "h1", "h5", "h3", "h4"])
     parser.add_argument("--depth", type=int, default=20)
     parser.add_argument("--pool", type=int, default=15)
     parser.add_argument("--blend", type=float, default=0.0)
