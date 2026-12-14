@@ -1172,3 +1172,86 @@ What the numbers do not show, read after the verdict:
 
 **Decision: nothing is adopted and no default changes.** By the registered reading, the configuration is the
 v1.1 candidate; whether it is better is decided on the held-out set.
+
+## Pre-registered: stage 7 free hypotheses H8, H6, H7 (decided 2026-12-14, before any run)
+
+Retrieval only, no LLM, no judge. Dev is a diagnostic: it has been used many times, so no pass here says
+that a configuration is better. That is decided once, on the held-out set.
+
+**Hypotheses, in this order**
+
+- **H8:** the query instruction of BGE, `Represent this sentence for searching relevant passages: `, is put in
+  front of the text that is embedded for a query. Checked in the model card of the pinned revision
+  (`bge-small-en-v1.5`): the instruction is for queries only, never for passages; for v1.5 the card expects
+  only a small difference and says to choose by measurement. BM25 and the reranker get the query as it is.
+  No download, no re-index.
+- **H6:** embedding model `BAAI/bge-base-en-v1.5`, same chunks, its own index outside `data/`. It uses the
+  query instruction if H8 survives (the other setting is reported, not judged). `bge-large-en-v1.5` is run
+  only if base has a final coverage gain of at least 0.02 with more wins than losses.
+- **H7:** reranker `cross-encoder/ms-marco-MiniLM-L-12-v2` in place of L-6 (`bge-reranker-base` is skipped:
+  expected to be over the latency limit).
+
+**Measure:** share of the gold entries found, mean per question, on the 67 answerable dev questions, at each
+stage: vector list (top 20), BM25 list (top 20), pool (15), reranker's top k, context.
+
+**Gate, the same for each** (as gate 1 with 6 chunks), against the configuration of the survivors so far
+(for H8: today's default): final coverage **+0.05** or more; wins >= 5 and >= 1.5 x losses; categories other
+than multi_hop and comparison not below -0.02; context <= 1.2 x today's; median reranker time <= 1.5 s per
+question.
+
+**Relevance threshold (H8, H6):** a new query or embedding changes the cosine, so
+`scripts/relevance_distribution.py` is run with the rule registered for the context prefix: 0.63 is kept if
+all 12 off-topic questions are below it and all answerable dev questions at or above it; else the midpoint of
+the gap (0.01) is the threshold; if the groups overlap, the variant does not survive.
+
+**Survivor** = passes the gate, has a threshold, and does not lower final coverage when added to the v1.1
+candidate (blend 0.3, 8 chunks). The combined candidate is today's default plus blend 0.3, 8 chunks and the
+survivors; it is evaluated once on the frozen held-out set against rung 1, with intervals, by a rule
+registered before that run. Nothing changes a default before that.
+
+## 2026-12-14: stage 7 free hypotheses, results (retrieval only, dev, no LLM)
+
+`scripts/model_experiment.py`, on a copy of the index. Coverage per stage, mean per question (67 questions);
+"candidate" is blend 0.3 with 8 chunks. Gate against the survivors before the step.
+
+| configuration | vector | BM25 | pool | reranked | context | multi_hop | comparison | others | size | rerank s | wins / losses | gate |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| today (bge-small, L-6) | 0.579 | 0.570 | 0.604 | 0.492 | 0.492 | 0.296 | 0.208 | 0.618 | 1.00x | 0.35 | - | reference |
+| H8: small + instruction | 0.579 | 0.570 | 0.589 | 0.500 | 0.500 | 0.296 | 0.146 | 0.641 | 1.00x | 0.35 | 2 / 2 | fail (gain, wins) |
+| **H6: bge-base** | 0.641 | 0.570 | 0.650 | 0.552 | 0.552 | 0.340 | 0.271 | 0.684 | 1.00x | 0.30 | **7 / 1** | **pass** |
+| H6: bge-base + instruction (not judged) | 0.578 | 0.570 | 0.627 | 0.523 | 0.523 | 0.350 | 0.146 | 0.657 | 1.00x | 0.31 | 5 / 3 | fail (gain) |
+| H6: bge-large (vs base) | 0.597 | 0.570 | 0.628 | 0.520 | 0.520 | 0.296 | 0.271 | 0.649 | 1.01x | 0.39 | 1 / 5 | fail (gain, wins, others) |
+| H6: bge-large + instruction (not judged) | 0.607 | 0.570 | 0.603 | 0.497 | 0.497 | 0.296 | 0.271 | 0.614 | 1.00x | 0.40 | 1 / 8 | fail (gain, wins, others) |
+| H7: bge-base + L-12 (vs base) | 0.641 | 0.570 | 0.650 | 0.529 | 0.529 | 0.366 | 0.271 | 0.638 | 1.00x | 0.77 | 3 / 5 | fail (gain, wins, others) |
+| candidate + small | 0.579 | 0.570 | 0.604 | 0.560 | 0.573 | 0.408 | 0.365 | 0.672 | 1.33x | 0.36 | - | - |
+| candidate + base | 0.641 | 0.570 | 0.650 | 0.603 | **0.595** | 0.409 | 0.427 | 0.696 | 1.34x | 0.31-0.40 | - | - |
+| candidate + base + L-12 | 0.641 | 0.570 | 0.650 | 0.582 | 0.588 | 0.409 | 0.365 | 0.696 | 1.33x | 0.74 | - | - |
+
+The rerank time is the median per question, measured; it varies between runs (0.30 to 0.40 s for L-6).
+
+**Relevance threshold** (best cosine; off-topic max / lowest answerable / lowest unanswerable): small
+0.600 / 0.663 / 0.684, keeps 0.63; base 0.579 / 0.620 / 0.623, **0.63 would refuse one answerable question,
+the rule gives 0.60**; large 0.601 / 0.638 / 0.608, keeps 0.63. With the instruction: small 0.595 / 0.636 /
+0.643 (0.63), base 0.534 / 0.547 / 0.579 (0.54, 18 answerable below 0.63).
+
+**Survivor: bge-base** (H6). It passes the gate, has a threshold (0.60) and does not lower the candidate
+(0.573 to 0.595). H8 and H7 do not survive; large does not (it would also fail against today: +0.028).
+
+How much to believe it:
+
+- On top of the candidate the gain is **+0.022 with 7 wins and 7 losses** over the 67 questions (multi_hop and
+  comparison 3 / 2): per question it is a coin flip. Most of what base does alone overlaps with what 8 chunks
+  and the blend already do.
+- A larger model of the same family is worse than base, so "bigger is better" does not hold here and the gain
+  may be partly chance on a reused set.
+- Threshold 0.60 leaves margins of 0.021 to the off-topic top and 0.020 to the lowest answerable question
+  (today 0.030 and 0.033), on the same small fixed set of 12 off-topic questions.
+
+**Cost of bge-base against bge-small** (measured): model weights 438 MB against 133 MB, so the image grows by
+about 0.3 GB (not built); 768 dimensions against 384 (about 4 MB more vectors for 2451 chunks); query
+embedding 33 ms against 15 ms (median); embedding the whole corpus on this CPU 353 s (large: 1136 s); a
+re-index is needed.
+
+**v1.1 candidate, combined:** blend 0.3, 8 chunks, `bge-base-en-v1.5` (`a5beb1e`) without the query
+instruction, threshold 0.60; all of it is configuration. Not adopted; no default changes. It goes to the
+held-out set once, after the set is frozen, under a rule registered before that run.
