@@ -78,3 +78,33 @@ def test_a_value_that_is_only_a_comment_counts_as_unset(monkeypatch: pytest.Monk
     monkeypatch.setenv("LLM_SEED", "# optional: an integer")
     s = make()
     assert (s.api_key, s.llm_fallback_model, s.llm_seed) == ("", "", None)
+
+
+def test_storage_paths_follow_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    s = make()
+    assert s.chroma_dir == tmp_path / "index" / "chroma"
+    assert s.facts_db == tmp_path / "index" / "facts.sqlite"
+    assert s.edgar_cache_dir == tmp_path / "cache" / "edgar"
+
+
+def test_a_storage_path_that_is_set_wins_over_data_dir(tmp_path: Path) -> None:
+    s = make(data_dir=tmp_path, chroma_dir=tmp_path / "elsewhere")
+    assert s.chroma_dir == tmp_path / "elsewhere"
+    assert s.facts_db == tmp_path / "index" / "facts.sqlite"
+
+
+def test_the_default_storage_paths_are_unchanged() -> None:
+    s = make()
+    assert s.chroma_dir == Path("./data/index/chroma")
+    assert s.facts_db == Path("./data/index/facts.sqlite")
+    assert s.edgar_cache_dir == Path("./data/cache/edgar")
+
+
+def test_env_example_does_not_pin_the_storage_paths_away_from_data_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SEC_USER_AGENT", UA)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    s = Settings(_env_file=ROOT / ".env.example")
+    assert s.chroma_dir == tmp_path / "index" / "chroma"
