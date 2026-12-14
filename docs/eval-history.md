@@ -997,3 +997,34 @@ Reading (a description, not a fix; the hypotheses are pre-registered separately 
 - Two comparison entries (2%) were never searched: the question text did not name the company of the gold
   document (q047, q052), a scope derivation failure, not a retrieval one.
 - Duplicate paragraphs across fiscal years are a minor effect (0.25 slots per question).
+
+## Pre-registered: stage 7 gate 1, retrieval only (decided 2026-12-14, before any run; ADR 0015)
+
+Runs: `scripts/retrieval_experiment.py`, the 67 answerable dev questions with gold evidence, company scopes,
+local models only (no LLM, no judge). The test split is not touched.
+
+**Metric.** Mean per-question coverage of the gold evidence in the final context (the quote in a chunk of the
+named document), as in the funnel. Today: 0.49.
+
+**Order and reference.** H2, H1, H5, H3, H4. The reference of a step is the configuration adopted before it
+(for H2: today's). If several variants of a step pass, the one with the highest final coverage is adopted; on a
+tie the smaller (cheaper) one. A step where nothing passes adopts nothing and is a recorded negative result.
+
+**Pass rule** (a variant passes only if all five hold):
+
+1. gain: final coverage at least **0.05** above the reference (**0.08** for a final context of 8 chunks);
+2. wins: questions with higher coverage at least **5** and at least **1.5 x** the questions with lower;
+3. others: the group of the other categories (not multi_hop, not comparison) falls by at most **0.02**;
+4. context: characters at most **1.2 x** today's (**1.4 x** for 8 chunks);
+5. time: median reranker time per question (all companies together) at most **1.5 s** on the development
+   machine.
+
+| ID | Change | Variants |
+| --- | --- | --- |
+| H2 | RRF pool before the reranker larger than 15 | 30, 40 |
+| H1 | vector and BM25 lists deeper than 20 | 50, 100 |
+| H5 | pool ordered by w / (60 + RRF rank) + (1 - w) / (60 + reranker rank); final context 6 or 8 per company | w 0.3, 0.5; 6, 8 |
+| H3 | within one company, at least 2 of the 6 slots per fiscal year for questions about change over time or naming two years | 2 per year |
+| H4 | a separate retrieval per (company, year) for those questions, 6 slots in total (lowest priority: the same idea as rung 2, which gave no answer-quality gain on 2026-12-07; the company already has guaranteed slots) | 3 + 3 |
+
+H4 runs only if H3 improves the multi_hop coverage. H3 and H4 are step 7.5 and are not part of the first runs.
