@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     # about 0.03 on both sides; a question that names a company brings off-topic text close to it.
     min_relevance_score: float = Field(0.63, ge=0.0, le=1.0)
 
-    # Stores
+    # Stores: the three paths below are under DATA_DIR unless they are set themselves
     data_dir: Path = Path("./data")
     chroma_dir: Path = Path("./data/index/chroma")
     facts_db: Path = Path("./data/index/facts.sqlite")
@@ -174,6 +174,18 @@ class Settings(BaseSettings):
                 "for example 'Name Surname name@example.com'"
             )
         return value.strip()
+
+    @model_validator(mode="after")
+    def _storage_follows_data_dir(self) -> Self:
+        derived = {
+            "chroma_dir": self.data_dir / "index" / "chroma",
+            "facts_db": self.data_dir / "index" / "facts.sqlite",
+            "edgar_cache_dir": self.data_dir / "cache" / "edgar",
+        }
+        for name, path in derived.items():
+            if name not in self.model_fields_set:
+                object.__setattr__(self, name, path)
+        return self
 
     @model_validator(mode="after")
     def _cross_field_rules(self) -> Self:
