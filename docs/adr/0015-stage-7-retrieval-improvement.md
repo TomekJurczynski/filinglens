@@ -1,6 +1,6 @@
 # ADR 0015: stage 7, improving retrieval after 1.0.0
 
-Status: proposed (2026-12-14), accepted only by the owner. Stage 7 is outside docs/04-build-plan.md
+Status: accepted (2026-12-14, by the owner, with H5 added). Stage 7 is outside docs/04-build-plan.md
 (AGENTS.md rule 8).
 
 ## Context
@@ -14,10 +14,12 @@ embedding model (2451 chunks, at most 418 tokens, the limit is 512).
 
 Two facts shape the hypotheses:
 
-- The product already retrieves per company, so a whole company cannot be dropped. What can be dropped is
+- The product already retrieves per company and every company has its own guaranteed slots, so a whole
+  company cannot be dropped. What can be dropped is
   a fiscal year: 10 of 16 multi_hop dev questions need two documents (two years) of one company.
 - One (company, year) group per retrieval was tried on 2026-12-07 ("rung 2"): correctness equal (0.700),
   faithfulness lower (85.1% to 77.9% binary), within noise. Gold coverage was never measured for it.
+  H4 is this idea again, so it has the lowest priority.
 
 ## Plan
 
@@ -26,8 +28,8 @@ Two facts shape the hypotheses:
 | 7.1 | Stages view and diagnosis script | free | #84 |
 | 7.2 | Evidence funnel | free | after #84 |
 | 7.3 | Retrieval-only experiment harness (variants by option, one table per run) | free | 1 |
-| 7.4 | H2, then H1 | free | 1 |
-| 7.5 | H3, then H4 | free | 1 |
+| 7.4 | H2, then H1, then H5 | free | 1 |
+| 7.5 | H3, then H4 (lowest priority) | free | 1 |
 | 7.6 | Answer run on dev for the surviving configuration | paid, owner's go | 1 |
 | 7.7 | Held-out comparison, v1.0.0 against v1.1 | paid, owner's go | 1 |
 | 7.8 | Release 1.1.0, README before and after, what did not work | free | 1 |
@@ -51,10 +53,20 @@ Common pass rule, all four conditions:
 | 2 | H1 | candidate lists deeper than 20, on the best pool of H2 | 26 of 45 "no candidate" entries rank 21-100 | 50, 100 |
 | 3 | H3 | within one company, at least 2 of the 6 slots per fiscal year when the question is about change over time or names two years | multi_hop needs two years | 2 per year |
 | 4 | H4 | a separate retrieval (own candidates) per (company, year) for the same questions, 6 slots in total | the only change that can lift multi_hop candidates | 3 + 3 |
+| 5 (run after H1) | H5 | order the pool by a blend of the RRF rank and the reranker rank instead of the reranker alone; final context of 6 or 8 chunks | the reranker takes the coverage from 0.58 (pool) to 0.44 | weight of the RRF rank 0.3, 0.5; size 6, 8 |
 
 Order: cheapest first; each later hypothesis is measured on top of the earlier survivors. A variant that
 passes is adopted for the next step; one that fails is recorded as a negative result. H4 runs only if H3
 improves multi_hop coverage, and its answer run must be read against the rung 2 result above.
+
+**H5 in detail.** Score of a pooled chunk = w / (60 + RRF rank) + (1 - w) / (60 + reranker rank), with
+w in {0.3, 0.5}; w = 0 is today's order. Each weight is measured with a final context of 6 and of 8 chunks
+per company. A context of 8 is larger than condition 4 allows, so for the size-8 variants the bar is higher,
+fixed now: coverage **+0.08** (not +0.05) and a context of at most **1.4 x**; the other conditions are the
+same. The budget of 10 chunks failed an answer run on faithfulness (2026-12-07), so a size-8 survivor must
+pass the faithfulness condition of gate 2 like any other.
+
+Order of the runs: H2, H1, H5, H3, H4. H5 is measured on the survivors of H2 and H1, at size 6 first.
 
 Sub-queries use the question text unchanged. No LLM rewriting in this stage.
 
