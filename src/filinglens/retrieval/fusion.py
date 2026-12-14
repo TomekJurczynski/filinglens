@@ -47,3 +47,20 @@ def reciprocal_rank_fusion(
         fused, key=lambda cid: (-fused[cid], -len(contributions[cid]), best_rank[cid], cid)
     )
     return [ScoredChunk(chunk=chunks[cid], score=fused[cid]) for cid in order]
+
+
+def blend_ranks(
+    pool: Sequence[str], reranked: Sequence[str], weight: float, k: int = 60
+) -> list[str]:
+    """Order chunk ids by a blend of their RRF rank and their reranker rank (ADR 0015, H5):
+
+        score = weight / (k + RRF rank) + (1 - weight) / (k + reranker rank)
+
+    `pool` is in RRF order, `reranked` is the same ids in the cross-encoder's order. Weight 0
+    gives the reranker order, weight 1 the RRF order; equal scores keep the RRF order.
+    """
+    rrf = {cid: rank for rank, cid in enumerate(pool, start=1)}
+    ce = {cid: rank for rank, cid in enumerate(reranked, start=1)}
+    return sorted(
+        pool, key=lambda c: (-(weight / (k + rrf[c]) + (1 - weight) / (k + ce[c])), rrf[c])
+    )

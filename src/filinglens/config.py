@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     rerank_candidates: int = Field(15, gt=0)
     top_k_final: int = Field(6, gt=0)
     rrf_k: int = Field(60, gt=0)
+    rerank_blend: float = Field(0.0, ge=0.0, le=1.0)  # weight of the RRF rank; 0 = off
     # Cosine of the best vector hit; below it the answer is insufficient_evidence without an LLM.
     # It applies to the best VECTOR hit only: a chunk found only by BM25 cannot rescue an answer.
     # Calibrated in stage 3 (bge-small gives about 0.63 even for unrelated questions).

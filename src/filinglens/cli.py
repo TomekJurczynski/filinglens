@@ -489,6 +489,7 @@ def eval_answers(
             "judge": judge_llm.model if judge_llm else "",
             "mode": settings.retrieval_mode,
             "k": budget,
+            "rerank_blend": settings.rerank_blend,
             "min_relevance": settings.min_relevance_score,
             "facts": facts,
             "scoping": scoping,

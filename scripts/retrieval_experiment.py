@@ -33,6 +33,7 @@ from filinglens.core.scoping import scope_function
 from filinglens.evals.dataset import QARecord, load_dataset
 from filinglens.evals.gold import normalize
 from filinglens.retrieval.bm25_index import Bm25Provider
+from filinglens.retrieval.fusion import blend_ranks
 from filinglens.retrieval.reranker import Reranker
 from filinglens.retrieval.retriever import HybridRetriever
 
@@ -118,13 +119,7 @@ def gate(reference: Sequence[Row], new: Sequence[Row], today: Sequence[Row], *, 
 
 
 def blend(pool: Sequence[str], reranked: Sequence[str], weight: float, k: int) -> list[str]:
-    """H5: score = weight / (60 + RRF rank) + (1 - weight) / (60 + reranker rank)."""
-    rrf = {cid: i for i, cid in enumerate(pool, 1)}
-    ce = {cid: i for i, cid in enumerate(reranked, 1)}
-    order = sorted(
-        pool, key=lambda c: (-(weight / (RRF_K + rrf[c]) + (1 - weight) / (RRF_K + ce[c])), rrf[c])
-    )
-    return order[:k]
+    return blend_ranks(pool, reranked, weight, RRF_K)[:k]
 
 
 def year_slots(

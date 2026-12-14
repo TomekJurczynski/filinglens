@@ -165,3 +165,23 @@ def test_stages_expose_every_step_and_the_final_list_equals_retrieve(
 def test_stages_without_a_reranker_have_no_reranked_list(store: ChromaVectorStore) -> None:
     stages = hybrid(store).stages("supply", company="apple", k=2, mode="hybrid")
     assert stages.reranked == [] and ids(stages.final) == ids(stages.pool)[:2]
+
+
+def test_the_rerank_blend_is_off_by_default_and_can_follow_the_rrf_order(
+    store: ChromaVectorStore,
+) -> None:
+    query = "supply chain disruption"
+    plain = hybrid(store, FakeReranker(), candidates=3).stages(query, company="apple", k=3)
+    assert ids(plain.final) == ids(plain.reranked)  # weight 0: the reranker order
+    rrf = HybridRetriever(
+        store,
+        EMBEDDER,
+        Bm25Provider(store),
+        {"apple": 1},
+        reranker=FakeReranker(),
+        rerank_candidates=3,
+        rerank_blend=1.0,
+    ).stages(query, company="apple", k=2)
+    assert ids(rrf.final) == ids(rrf.pool)[:2]
+    scores = {h.chunk.chunk_id: h.score for h in rrf.reranked}
+    assert [h.score for h in rrf.final] == [scores[c] for c in ids(rrf.final)]
