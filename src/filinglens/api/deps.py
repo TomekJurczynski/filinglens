@@ -110,6 +110,7 @@ class Deps:
             top_k_bm25=s.top_k_bm25,
             reranker=self.reranker,
             rerank_candidates=s.rerank_candidates,
+            rerank_blend=s.rerank_blend,
         )
 
     @cached_property

@@ -1105,3 +1105,36 @@ decision, 2026-12-14). It stays a candidate for the answer run.
 
 Gate 1 is finished. No hypothesis is adopted on retrieval metrics alone; H5 (blend 0.3, 8 chunks) is the only
 one that passed the rule, and it is the candidate for the answer run.
+
+## Pre-registered: stage 7 gate 2, one paid answer run on dev (decided 2026-12-14, not run yet)
+
+**Candidate:** H5 as it passed gate 1: blend weight 0.3 of the RRF rank, 8 chunks per company
+(`RERANK_BLEND=0.3`, `--k 8`). The product retriever with these settings gives the same context as the gate 1
+harness on all 67 questions (checked for free). **Reference:** the saved rung 1 run
+(`2026-12-07_a13a6f8_answers_dev-qa-v4-company-scopes`); the generation path has not changed for normal filings
+since. Same generator, prompt `qa_v4` with facts, Sonnet judge v3, all 80 dev questions, one run.
+
+```
+RERANK_BLEND=0.3 uv run filinglens eval-answers --split dev --scoping company --facts --prompt qa_v4 \
+  --k 8 --max-cost 0.2 --judge-budget 1.3 --tag stage7-h5
+uv run python -I -X utf8 scripts/answer_gate.py REFERENCE.json NEW.json
+```
+
+**Acceptance (all five, computed by `scripts/answer_gate.py`):**
+
+1. paired correctness wins at least 1.5 x the losses, and at least one win;
+2. binary faithfulness (answers with no unsupported claim) not lower by more than 3 points (reference 85.1%);
+3. wrongly refused (answerable questions) not higher by more than 3 points (reference 7.5%);
+4. missed refusals (unanswerable answered) not higher by more than 3 points (reference 7.7%, so one more
+   missed refusal out of 13 already fails);
+5. generator cost per question at most 2 x.
+
+A failed or unfinished question means no verdict. **Budget:** estimate 1.40 USD (generator 0.15, judge 1.25);
+hard caps 0.2 + 1.3 = 1.5 USD. **Reading:** dev numbers are diagnostics only. A pass makes the configuration
+the v1.1 candidate; whether it is better is decided on the held-out set. A fail is a negative result and v1.1
+keeps today's retrieval.
+
+**Held-out set** (the owner writes it): `evals/datasets/heldout_v2.jsonl`, the `QARecord` format of `qa_v1`,
+ids from `q201`, `split: "test"`, `author` "owner" or "external", 72 questions (factual 16, numeric 14,
+multi_hop 14, comparison 12, unanswerable 10, adversarial 6). Its SHA-256 is recorded here before the first
+run on it.

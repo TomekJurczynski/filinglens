@@ -8,7 +8,7 @@ from filinglens.core.interfaces import Filters, Retrieval, VectorStore
 from filinglens.core.schemas import Chunk, ScoredChunk
 from filinglens.ingestion.embeddings import Embedder
 from filinglens.retrieval.bm25_index import Bm25Provider
-from filinglens.retrieval.fusion import reciprocal_rank_fusion
+from filinglens.retrieval.fusion import blend_ranks, reciprocal_rank_fusion
 from filinglens.retrieval.reranker import Reranker, rerank
 
 
@@ -89,6 +89,7 @@ class HybridRetriever(VectorRetriever):
         top_k_bm25: int = 20,
         reranker: Reranker | None = None,
         rerank_candidates: int = 15,
+        rerank_blend: float = 0.0,
     ) -> None:
         super().__init__(store, embedder)
         self._bm25 = bm25
@@ -98,6 +99,7 @@ class HybridRetriever(VectorRetriever):
         self._top_k_bm25 = top_k_bm25
         self._reranker = reranker
         self._rerank_candidates = rerank_candidates
+        self._rerank_blend = rerank_blend
 
     def retrieve(
         self,
@@ -141,6 +143,15 @@ class HybridRetriever(VectorRetriever):
         if mode == "hybrid_rerank" and self._reranker is not None:
             reranked = rerank(query, pool, self._reranker, len(pool))
             final = reranked[:k]
+            if self._rerank_blend > 0:
+                by_id = {h.chunk.chunk_id: h for h in reranked}
+                order = blend_ranks(
+                    [h.chunk.chunk_id for h in pool],
+                    list(by_id),
+                    self._rerank_blend,
+                    self._rrf_k,
+                )
+                final = [by_id[c] for c in order[:k]]
         return RetrievalStages(
             vector.chunks, lexical, fused, pool, reranked, final, vector.best_vector_score
         )
