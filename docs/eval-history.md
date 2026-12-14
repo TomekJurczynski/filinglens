@@ -1062,3 +1062,46 @@ Results by the pre-registered rule:
 - Not tested: pool 30 together with 8 chunks (not registered; it would need its own pre-registration).
 
 Nothing is changed in the product: the survivor is implemented only for the answer run of gate 2.
+
+## 2026-12-14: H5 in two parts, and the H3/H4 pre-registration made exact (before any H3/H4 run)
+
+**H5, decomposed** (the same 67 questions, rounded values; the second row was not pre-registered):
+
+| part | final coverage | wins / losses | context |
+|---|---|---|---|
+| today: 6 chunks, reranker order | 0.492 | - | 1.00x |
+| (a) 8 chunks instead of 6, **no** blend | 0.560 (+0.068) | 10 / 0 | 1.33x |
+| (b) the blend 0.3 on top of (a) | 0.573 (+0.013) | 2 / 0 over (a) | 1.33x |
+
+The gain of H5 is **mostly context size**, and a larger context already failed the faithfulness rule in the
+answer run of 2026-12-07 (10 chunks). **H5 is therefore not adopted on retrieval metrics alone** (owner's
+decision, 2026-12-14). It stays a candidate for the answer run.
+
+**H3 and H4, made exact** (the rule of gate 1 is unchanged):
+
+- Reference: **today's configuration** (nothing of H1, H2 or H5 is adopted on retrieval metrics).
+- They change only the questions whose scope, derived by code as in the product's per-document rule
+  (`core/scoping.py`), has two fiscal years for one company: 19 of the 67 (8 multi_hop, 6 numeric, 5
+  comparison). All other questions are identical to today's.
+- H3: the pool and the reranker order are today's; of the 6 slots of a company, first the best 2 chunks of each
+  of the two years are taken (fewer if the pool holds fewer), then the best of the rest; the reranker order is
+  kept.
+- H4: one retrieval per (company, year) with a year filter, its own candidates and pool of 15, the best 3 of
+  each year. H4 runs only if H3 raises the multi_hop coverage.
+
+## 2026-12-14: stage 7 gate 1, results of H3 (H4 not run)
+
+| configuration | either list | pool | final | multi_hop | comparison | others | context | wins / losses | gate |
+|---|---|---|---|---|---|---|---|---|---|
+| today | 0.733 | 0.604 | 0.492 | 0.296 | 0.208 | 0.618 | 1.00x | - | reference |
+| H3, 2 slots per year | 0.733 | 0.604 | 0.492 | 0.296 | 0.208 | 0.618 | 1.00x | 0 / 0 | fail (gain, wins) |
+
+- **H3: negative, and for a structural reason.** Of the 22 company groups that span two years, the pool of 15
+  holds at least 5 chunks of the rarer year in every one, and today's 6 slots already hold 2 or more of each
+  year in all but 3. H3 changed those 3, none of them on a gold quote. The two filings share much of their
+  text, so the reranker does not starve one year. The idea that multi_hop fails because a year drops out is
+  not supported.
+- **H4: not run.** It was registered to run only if H3 raised the multi_hop coverage, which did not happen.
+
+Gate 1 is finished. No hypothesis is adopted on retrieval metrics alone; H5 (blend 0.3, 8 chunks) is the only
+one that passed the rule, and it is the candidate for the answer run.

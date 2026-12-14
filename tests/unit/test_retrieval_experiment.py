@@ -84,3 +84,21 @@ def test_blend_lifts_a_chunk_that_rrf_ranked_high() -> None:
     assert exp.blend(pool, reranked, 0.5, 1) != ["b"]
     assert exp.blend(pool, reranked, 0.5, 2)[0] in {"a", "d"}
     assert exp.blend(pool, reranked, 1.0, 4) == pool
+
+
+def test_year_slots_reserve_two_chunks_for_each_year() -> None:
+    ranked = [("a", 2026), ("b", 2026), ("c", 2026), ("d", 2026), ("e", 2026), ("f", 2025)]
+    ranked += [("g", 2025), ("h", 2025)]
+    chosen = exp.year_slots(ranked, [2025, 2026], minimum=2, k=6)
+    assert chosen == ["a", "b", "c", "d", "f", "g"]  # reranker order kept, two of 2025
+
+
+def test_year_slots_change_nothing_when_both_years_are_already_there() -> None:
+    ranked = [("a", 2026), ("b", 2025), ("c", 2026), ("d", 2025), ("e", 2026)]
+    assert exp.year_slots(ranked, [2025, 2026], minimum=2, k=4) == ["a", "b", "c", "d"]
+
+
+def test_year_slots_take_what_a_year_has() -> None:
+    ranked = [("a", 2026), ("b", 2026), ("c", 2025), ("d", 2026)]
+    assert exp.year_slots(ranked, [2025, 2026], minimum=2, k=3) == ["a", "b", "c"]
+    assert exp.year_slots(ranked, [2024, 2026], minimum=2, k=3) == ["a", "b", "c"]
