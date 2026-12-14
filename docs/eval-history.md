@@ -1028,3 +1028,37 @@ tie the smaller (cheaper) one. A step where nothing passes adopts nothing and is
 | H4 | a separate retrieval per (company, year) for those questions, 6 slots in total (lowest priority: the same idea as rung 2, which gave no answer-quality gain on 2026-12-07; the company already has guaranteed slots) | 3 + 3 |
 
 H4 runs only if H3 improves the multi_hop coverage. H3 and H4 are step 7.5 and are not part of the first runs.
+
+## 2026-12-14: stage 7 gate 1, results of H2, H1 and H5 (retrieval only, dev)
+
+`scripts/retrieval_experiment.py`, 67 answerable dev questions, local models, nothing paid. The "today" row
+reproduces the funnel (0.492, multi_hop 0.296, comparison 0.208, others 0.618). Coverage is the mean per
+question; context is characters against today's; rerank is the median seconds per question.
+
+| step | configuration | either list | pool | final | multi_hop | comparison | others | context | rerank s | wins / losses | gate |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| - | today (depth 20, pool 15, k 6) | 0.733 | 0.604 | 0.492 | 0.296 | 0.208 | 0.618 | 1.00x | 0.35 | - | reference |
+| H2 | pool 30 | 0.733 | 0.707 | 0.542 | 0.296 | 0.208 | 0.696 | 1.00x | 0.64 | 5 / 1 | fail (gain 0.0498 < 0.05) |
+| H2 | pool 40 | 0.733 | 0.733 | 0.537 | 0.327 | 0.208 | 0.676 | 0.99x | 0.74 | 5 / 2 | fail (gain) |
+| H1 | depth 50 | 0.822 | 0.607 | 0.498 | 0.329 | 0.271 | 0.603 | 0.99x | 0.35 | 5 / 5 | fail (gain, wins) |
+| H1 | depth 100 | 0.881 | 0.583 | 0.483 | 0.308 | 0.271 | 0.587 | 0.99x | 0.33 | 4 / 6 | fail (gain, wins, others) |
+| H5 | blend 0.3, k 6 | 0.733 | 0.604 | 0.492 | 0.308 | 0.240 | 0.607 | 1.00x | 0.34 | 2 / 1 | fail (gain, wins) |
+| H5 | blend 0.5, k 6 | 0.733 | 0.604 | 0.482 | 0.362 | 0.240 | 0.572 | 1.00x | 0.34 | 4 / 5 | fail (gain, wins, others) |
+| H5 | blend 0.3, k 8 | 0.733 | 0.604 | 0.573 | 0.408 | 0.365 | 0.672 | 1.33x | 0.39 | 12 / 0 | **pass** |
+| H5 | blend 0.5, k 8 | 0.733 | 0.604 | 0.562 | 0.396 | 0.365 | 0.661 | 1.33x | 0.50 | 11 / 0 | fail (gain) |
+
+Results by the pre-registered rule:
+
+- **H2: negative.** Pool 30 missed the gain bar by 0.0003 (0.0498). It is not rounded up. Its one loss is q098.
+- **H1: negative.** A deeper list finds more (either list 0.73 to 0.88) but the pool of 15 does not let it
+  through, and at depth 100 the group "others" falls. H1 was run on pool 15 because no pool of H2 passed.
+- **H5: one survivor,** blend 0.3 with 8 chunks: final coverage 0.492 to 0.573 (+0.0804, the bar is 0.08),
+  12 wins and 0 losses, context 1.33x (limit 1.4). It becomes the adopted configuration for gate 2.
+- **Exploratory, not pre-registered:** 8 chunks **without** the blend give 0.560 (+0.068, 10 / 0). Most of the
+  gain is therefore the larger context; the blend adds +0.012 (2 questions) and is what takes the variant over
+  the bar, by 0.0004. The survivor is fragile.
+- Risk for gate 2: a budget of 10 chunks raised correctness and failed on faithfulness in the answer run of
+  2026-12-07. A larger context has to pass the faithfulness condition of gate 2.
+- Not tested: pool 30 together with 8 chunks (not registered; it would need its own pre-registration).
+
+Nothing is changed in the product: the survivor is implemented only for the answer run of gate 2.
