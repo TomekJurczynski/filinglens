@@ -1138,3 +1138,37 @@ keeps today's retrieval.
 ids from `q201`, `split: "test"`, `author` "owner" or "external", 72 questions (factual 16, numeric 14,
 multi_hop 14, comparison 12, unanswerable 10, adversarial 6). Its SHA-256 is recorded here before the first
 run on it.
+
+## 2026-12-14: stage 7 gate 2, the paid answer run on dev: PASS (one run)
+
+Candidate: blend 0.3, 8 chunks per company (`2026-12-14_9810320_answers_stage7-h5`), against the saved rung 1
+(`2026-12-07_a13a6f8_answers_dev-qa-v4-company-scopes`). 80 of 80 questions, no errors, generator 0.139 USD,
+judge 1.228 USD (total 1.37, cap 1.5). Verdict of `scripts/answer_gate.py`, rule unchanged:
+
+| condition | rung 1 | candidate | limit | result |
+|---|---|---|---|---|
+| paired correctness (wins / losses) | - | 8 / 2 (70 ties) | wins >= 1.5 x losses | pass |
+| binary faithfulness, as registered | 85.1% (57/67) | 93.2% (68/73) | not lower by > 3 points | pass |
+| wrongly refused | 5 of 67 | 5 of 67 | not higher by > 3 points | pass |
+| missed refusals | 1 of 13 | 1 of 13 | not higher by > 3 points | pass |
+| generator USD per question | 0.00159 | 0.00174 (1.09 x) | <= 2 x | pass |
+
+Correctness 0.700 to 0.744. multi_hop + comparison (24): 0.354 to 0.479, 5 wins / 0 losses, binary faithfulness
+17/22 to 20/22. Other categories (56): 0.848 to 0.857, 3 wins / 2 losses.
+
+What the numbers do not show, read after the verdict:
+
+- **The faithfulness denominators differ** (67 and 73 judged). The code is the same; this time the model
+  refused in its own words more often, and the judge scores such a refusal as "all claims supported". On the
+  62 questions answered in both runs the binary share is **83.9% to 91.9%** (52 to 57): the condition also
+  passes like for like, by a smaller margin of evidence than the headline suggests.
+- **The correctness gain is not significant on its own:** 8 wins against 2 losses has a two-sided sign-test
+  p of 0.11. It is one run of a generator that is not deterministic.
+- **Mechanism (checked for free):** 6 of the 8 wins have more gold evidence in the context. The other 2 wins
+  and both losses (q072, q074) have the same gold coverage in both configurations, so they look like noise.
+- The budget of 10 chunks failed on faithfulness on 24 questions (2026-12-07); 8 chunks with the blend did
+  not. These are different settings and both faithfulness differences are a few answers.
+- One wrong refusal moved: q092 is now answered, q079 is now refused.
+
+**Decision: nothing is adopted and no default changes.** By the registered reading, the configuration is the
+v1.1 candidate; whether it is better is decided on the held-out set.
