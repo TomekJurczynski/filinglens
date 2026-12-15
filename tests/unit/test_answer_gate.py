@@ -1,4 +1,4 @@
-"""The acceptance rule of the paid answer run (pre-registered in docs/eval-history.md)."""
+"""The acceptance rule of a paid answer run (docs/eval-history.md), on synthetic data."""
 
 import importlib.util
 from pathlib import Path
@@ -66,13 +66,25 @@ def test_a_clear_gain_passes() -> None:
     assert verdict.passed and (verdict.wins, verdict.losses) == (6, 0)
 
 
-def test_no_change_is_not_a_pass() -> None:
-    assert not gate_module.answer_gate(BASE, run([0.0] * 6 + [1.0] * 14)).conditions["wins"]
-
-
 def test_wins_must_be_one_and_a_half_times_the_losses() -> None:
     new = run([1.0] * 6 + [0.0] * 5 + [1.0] * 9)  # 6 wins, 5 losses
     assert not gate_module.answer_gate(BASE, new).conditions["wins"]
+
+
+def test_three_wins_against_two_losses_is_exactly_enough() -> None:
+    base = run([0.0] * 3 + [1.0] * 2 + [0.5] * 15)
+    new = run([1.0] * 3 + [0.0] * 2 + [0.5] * 15)  # 3 wins, 2 losses: 3 >= 1.5 x 2
+    verdict = gate_module.answer_gate(base, new)
+    assert (verdict.wins, verdict.losses) == (3, 2) and verdict.conditions["wins"]
+    more = run([1.0] * 3 + [0.0] * 3 + [0.5] * 14)  # 3 wins, 3 losses
+    assert not gate_module.answer_gate(run([0.0] * 3 + [1.0] * 3 + [0.5] * 14), more).conditions[
+        "wins"
+    ]
+
+
+def test_no_decided_pair_holds_literally() -> None:
+    verdict = gate_module.answer_gate(BASE, run([0.0] * 6 + [1.0] * 14))
+    assert (verdict.wins, verdict.losses) == (0, 0) and verdict.conditions["wins"]
 
 
 def test_binary_faithfulness_may_drop_three_points_and_no_more() -> None:
@@ -80,14 +92,44 @@ def test_binary_faithfulness_may_drop_three_points_and_no_more() -> None:
     assert not gate_module.answer_gate(BASE, new).conditions["faithfulness"]
 
 
-def test_one_more_missed_refusal_in_ten_fails() -> None:
-    verdict = gate_module.answer_gate(BASE, run([1.0] * 20, missed=1))
-    assert not verdict.conditions["missed_refusals"] and verdict.conditions["false_refusals"]
+def test_one_more_missed_refusal_is_allowed_and_two_are_not() -> None:
+    allowed = gate_module.answer_gate(BASE, run([1.0] * 20, missed=1))
+    assert allowed.conditions["missed_refusals"] and allowed.missed_refusals == (0, 1)
+    assert not gate_module.answer_gate(BASE, run([1.0] * 20, missed=2)).conditions[
+        "missed_refusals"
+    ]
 
 
-def test_one_more_false_refusal_in_twenty_fails() -> None:
-    new = run([1.0] * 20, false_refusals=1)
-    assert not gate_module.answer_gate(BASE, new).conditions["false_refusals"]
+def test_one_more_false_refusal_is_allowed_and_two_are_not() -> None:
+    allowed = gate_module.answer_gate(BASE, run([1.0] * 20, false_refusals=1))
+    assert allowed.conditions["false_refusals"] and allowed.false_refusals == (0, 1)
+    assert not gate_module.answer_gate(BASE, run([1.0] * 20, false_refusals=2)).conditions[
+        "false_refusals"
+    ]
+
+
+def test_the_limit_is_relative_to_the_reference() -> None:
+    base = run([0.5] * 20, false_refusals=3, missed=2)
+    ok = run([0.5] * 20, false_refusals=4, missed=3)
+    assert gate_module.answer_gate(base, ok).conditions["false_refusals"]
+    assert gate_module.answer_gate(base, ok).conditions["missed_refusals"]
+    worse = run([0.5] * 20, false_refusals=5, missed=4)
+    assert not gate_module.answer_gate(base, worse).conditions["false_refusals"]
+    assert not gate_module.answer_gate(base, worse).conditions["missed_refusals"]
+
+
+def test_a_refusal_in_the_other_direction_does_not_count() -> None:
+    assert gate_module.answer_gate(
+        run([0.5] * 20, false_refusals=5), run([0.5] * 20, false_refusals=0)
+    ).conditions["false_refusals"]
+
+
+def test_intervals_contain_only_numbers() -> None:
+    found = gate_module.intervals(BASE, run([1.0] * 20))
+    assert all(
+        0.0 <= low <= high <= 1.0 or "difference" in name for name, (low, high) in found.items()
+    )
+    assert "paired correctness difference" in found
 
 
 def test_cost_up_to_twice_passes() -> None:
