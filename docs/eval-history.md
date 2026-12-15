@@ -1299,3 +1299,16 @@ waits; on the owner's go only the missing questions are run. A failed or unfinis
 **After the verdict.** Accepted: a small PR changes the two defaults (configuration only), puts the held-out
 numbers of both systems into the README results (dev marked as diagnostic only), adds the CHANGELOG entry, and
 `v1.1.0` is tagged. Not accepted: the negative result is recorded here and the defaults stay.
+
+## 2026-12-15: the held-out set is frozen
+
+`evals/datasets/heldout_v2.jsonl` was committed unread (PR 96, commit 30f4d63) after `filinglens check-dataset`
+passed (every quote found, in its declared section and in a chunk).
+
+- **SHA-256 of the committed bytes (LF):** `7d568e11e01f2855456b3230387cb7425a958f2e34414dee9ccd83e37835e082`
+  (50,858 bytes, 72 lines). A test fails if the file differs from this value.
+- **Records (from the dataset loader):** 72, all `split: test`, all `author: external`. By category: factual 16,
+  numeric 14, multi_hop 14, comparison 12, unanswerable 10, adversarial 6. 61 are answerable and 11 are not, so
+  false refusals are counted out of 61 and missed refusals out of 11.
+
+The pre-registered rule above is unchanged. No run on this set has been made.
