@@ -347,7 +347,7 @@ def eval_answers(
         int | None,
         typer.Option(
             help="Evidence budget: chunks per retrieval group (company or document). "
-            "Default: TOP_K_FINAL (6)"
+            "Default: TOP_K_FINAL (8)"
         ),
     ] = None,
 ) -> None:

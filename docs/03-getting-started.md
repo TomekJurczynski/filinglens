@@ -144,7 +144,7 @@ RETRIEVAL_MODE=hybrid_rerank      # vector | hybrid | hybrid_rerank
 TOP_K_VECTOR=20
 TOP_K_BM25=20
 RERANK_CANDIDATES=15
-TOP_K_FINAL=6
+TOP_K_FINAL=8                     # v1.1.0; rung 1 (v1.0.0) używał 6, z RERANK_BLEND=0
 RRF_K=60
 MIN_RELEVANCE_SCORE=0.63          # cosinus najlepszego fragmentu z wyszukiwania wektorowego; poniżej: insufficient_evidence bez LLM; skalibrowane w etapie 3 (luka między pytaniami spoza tematu 0,56 a na temat 0,71), do ponownej kontroli na 100 pytaniach
 

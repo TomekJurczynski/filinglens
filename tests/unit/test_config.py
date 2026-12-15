@@ -108,3 +108,10 @@ def test_env_example_does_not_pin_the_storage_paths_away_from_data_dir(
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     s = Settings(_env_file=ROOT / ".env.example")
     assert s.chroma_dir == tmp_path / "index" / "chroma"
+
+
+def test_v1_1_defaults_and_the_rung_1_setting_can_be_restored() -> None:
+    s = make()
+    assert (s.rerank_blend, s.top_k_final) == (0.3, 8)
+    rung1 = make(rerank_blend=0.0, top_k_final=6)
+    assert (rung1.rerank_blend, rung1.top_k_final) == (0.0, 6)
