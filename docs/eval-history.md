@@ -1312,3 +1312,38 @@ passed (every quote found, in its declared section and in a chunk).
   false refusals are counted out of 61 and missed refusals out of 11.
 
 The pre-registered rule above is unchanged. No run on this set has been made.
+
+## 2026-12-15: held-out comparison, result (rule of 2026-12-14, unchanged)
+
+Both systems ran once on the frozen set (SHA-256 above), commit 4632667, gpt-oss-120b, prompt `qa_v4` with facts,
+company scoping, judge claude-sonnet-5-5 (faithfulness prompt v3). Default: rung 1. Candidate: `RERANK_BLEND=0.3`,
+`TOP_K_FINAL=8` (`--k 8`). 72 of 72 questions finished in both runs, 0 errors, no re-run. Computed by
+`scripts/answer_gate.py`. The result files stay local (they contain the question texts); this section holds the
+aggregates.
+
+**Verdict: PASS, all five conditions hold.**
+
+| Measure | Default | Candidate | 95% interval |
+| --- | --- | --- | --- |
+| Paired correctness (wins / losses / ties) | | 5 / 1 / 66 | difference [0.000, 0.076] |
+| Mean correctness | 0.771 | 0.806 | |
+| Binary faithfulness | 94.4% | 94.7% | [84.9, 98.1] / [85.6, 98.2] |
+| Binary faithfulness, answered in both | | | [84.4, 98.0] / [87.0, 98.9] |
+| False refusals (of 61 answerable) | 10 | 9 | [9.2, 27.6]% / [8.0, 25.7]% |
+| Missed refusals (of 11 unanswerable) | 1 | 1 | [1.6, 37.7]% both |
+| Generator USD per question | 0.00154 | 0.00175 | ratio 1.14 |
+
+Rule: wins >= 1.5 x losses (5 >= 1.5), faithfulness drop at most 3 points (+0.3), false refusals at most +1 (-1),
+missed refusals at most +1 (0), cost at most 2x (1.14x).
+
+Wins / losses by category: multi_hop 2/0, numeric 2/0, factual 1/0, comparison 0/1, adversarial 0/0,
+unanswerable 0/0. The one loss is q246 (comparison).
+
+**Spend:** default 1.01 USD (generator 0.11, judge 0.90); candidate 1.10 USD (generator 0.13, judge 0.98); total
+2.11 USD, both under the 1.5 USD cap.
+
+**Reading it honestly:** the rule is met, but the evidence is thin. The paired difference interval touches zero,
+the effect is small (+0.035 mean correctness, 6 changed questions of 72), and the faithfulness difference is
+inside noise. What the candidate does not do is also clear: it does not fix the false-refusal rate, which is high
+for both systems (10 and 9 of 61, about 15%). No default has been changed and nothing is tagged; that waits for
+the owner's decision.
