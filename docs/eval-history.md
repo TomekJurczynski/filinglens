@@ -1347,3 +1347,7 @@ the effect is small (+0.035 mean correctness, 6 changed questions of 72), and th
 inside noise. What the candidate does not do is also clear: it does not fix the false-refusal rate, which is high
 for both systems (10 and 9 of 61, about 15%). No default has been changed and nothing is tagged; that waits for
 the owner's decision.
+
+**Defaults after this decision (2026-12-15, v1.1.0).** The owner accepted the candidate under the rule above:
+`RERANK_BLEND=0.3` and `TOP_K_FINAL=8` are now the defaults. Rung 1 (v1.0.0) is `RERANK_BLEND=0` with
+`TOP_K_FINAL=6`; setting those two values reproduces it. The held-out set is used and is not tuned on again.

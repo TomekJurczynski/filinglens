@@ -1,16 +1,16 @@
 # FilingLens
 
 [![CI](https://github.com/TomekJurczynski/filinglens/actions/workflows/ci.yml/badge.svg)](https://github.com/TomekJurczynski/filinglens/actions/workflows/ci.yml)
-![version](https://img.shields.io/badge/version-1.0.0-blue)
+![version](https://img.shields.io/badge/version-1.1.0-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 Due diligence briefings and answers from SEC 10-K filings, where every quote is checked by code against the filing it claims to come from. When the filing does not support an answer, the system says so instead of guessing.
 
-Version 1.0.0 means a stable API and a reproducible system, not that every quality target was reached: the table below shows which were not.
+Version 1.x means a stable API and a reproducible system, not that every quality target was reached: the first table below shows which were not. Version 1.1.0 changes two retrieval defaults; its gain is small (see "v1.1.0 against rung 1").
 
 ## Results
 
-Rung 1 as released: per-company retrieval (6 chunks), prompt `qa_v4` with XBRL facts, citation guard; generator gpt-oss-120b, judged by Claude Sonnet.
+Rung 1 as released in v1.0.0 (the table of the 1.0.0 release; v1.1.0 is compared below): per-company retrieval (6 chunks), prompt `qa_v4` with XBRL facts, citation guard; generator gpt-oss-120b, judged by Claude Sonnet.
 
 <!-- results:start -->
 | Metric | Dev (80 questions) | Test (20 questions, used once) | Spec target | Target met (dev / test) |
@@ -30,6 +30,25 @@ Rung 1 as released: per-company retrieval (6 chunks), prompt `qa_v4` with XBRL f
 - Retrieval metrics rank inside the documents the dataset names for a question; the answer metrics use the company named in the question text, as the product does. Hit@5 and MRR are over the 67 (dev) and 17 (test) answerable questions.
 - The judge agreed with 45 human ratings in 90% of the cases, but those ratings were also used to tune the judge prompts, so that number is a sanity check, not an independent estimate ([ratings and method](evals/calibration/README.md)).
 - Every number above is generated from `evals/results/` (`scripts/readme_results.py`) and a test checks that it is written in [docs/eval-history.md](docs/eval-history.md), which also holds the negative results.
+
+### v1.1.0 against rung 1, on the held-out set
+
+v1.1.0 blends the reranker order with the RRF order (`RERANK_BLEND=0.3`) and gives the generator 8 chunks per company instead of 6 (`TOP_K_FINAL=8`). Rung 1 (v1.0.0) is `RERANK_BLEND=0` and `TOP_K_FINAL=6`; set those two values to get it back. The comparison ran once on 72 questions written outside the coding session, frozen before any run, under an acceptance rule written down beforehand ([docs/eval-history.md](docs/eval-history.md)). Same generator, prompt, scoping and judge in both runs.
+
+<!-- heldout:start -->
+| Metric (72 held-out questions, run once) | Rung 1 (v1.0.0) | v1.1.0 |
+| --- | --- | --- |
+| Answer correctness | 0.77 [0.68, 0.85] | 0.81 [0.72, 0.88] |
+| Answers with no unsupported claim | 94% [85, 98] | 95% [86, 98] |
+| Wrongly refused (answerable questions) | 10 of 61 | 9 of 61 |
+| Answered when there is no answer | 1 of 11 | 1 of 11 |
+| Generator cost per question | $0.00154 | $0.00175 (1.14x) |
+| Paired against rung 1 (wins / losses / ties) | - | 5 / 1 / 66, difference in correctness [0.000, 0.076] |
+<!-- heldout:end -->
+
+- **The rule was met, the gain is small.** The candidate won 5 questions and lost 1 (66 ties). The 95% interval of the paired difference in correctness starts at 0.000, so the gain is within uncertainty. Faithfulness did not change in any way the data can tell apart. Generator cost per question rose 1.14x.
+- **The main known weakness is untouched:** both versions wrongly refuse about 15% of the answerable questions (10 and 9 of 61). Use the table above to judge the size of that problem; v1.1.0 does not fix it.
+- The 72 questions are now used. Nothing is tuned on them from here on. The result files contain the question texts and are not in the repository; the table is generated from an aggregates-only file (`evals/summaries/heldout_v2_summary.json`, `scripts/heldout_summary.py`).
 
 ![Answer quality by pipeline version, with the test result](docs/assets/answers.svg)
 
@@ -94,6 +113,7 @@ Document text is data: it is wrapped in `<document>` blocks that it cannot close
 ## Known limitations
 
 - **Wrong or missing answers are mostly retrieval.** On the dev split, 30 of the 34 answers below full correctness miss gold evidence in the retrieved chunks, mostly on multi-hop and comparison questions. On the test split the weakest categories are author-written, comparison and adversarial questions (2 to 5 questions each: a direction, not a finding).
+- **About 15% of answerable questions are wrongly refused** (10 and 9 of 61 on the held-out set, for rung 1 and v1.1.0). This is the main known weakness: the relevance threshold and retrieval misses turn a answerable question into a refusal.
 - **The system prefers to refuse over guessing.** That is why faithfulness is high and correctness is not. Check a refusal against the filing before concluding that the filing is silent.
 - **Deriving the scope from the question costs accuracy:** about 0.06 correctness against taking the documents from the dataset (0.762 to 0.700 on dev).
 - **Tried and not adopted** (each against a rule fixed before the run, in docs/eval-history.md): an agent loop, a two-step agent, per-document scoping, repeated table headers, a context prefix, a budget of 10 chunks.

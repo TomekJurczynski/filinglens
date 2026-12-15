@@ -62,3 +62,40 @@ def test_the_readme_does_not_claim_more_than_the_results() -> None:
 def test_images_and_links_of_the_readme_exist() -> None:
     for target in re.findall(r"\]\((docs/[^)#]+|evals/[^)#]+)\)", README):
         assert (ROOT / target).exists(), target
+
+
+def heldout_in_readme() -> str:
+    start, end = README.index(results.H_START), README.index(results.H_END) + len(results.H_END)
+    return README[start:end]
+
+
+def test_the_heldout_table_is_what_the_summary_says() -> None:
+    assert heldout_in_readme() == results.heldout_table(), (
+        "run: uv run python scripts/readme_results.py --write"
+    )
+
+
+def test_the_heldout_numbers_are_in_the_eval_history() -> None:
+    data = results.summary()
+    for system in ("default", "candidate"):
+        s = data[system]
+        assert f"{s['correctness'][0]:.3f}" in HISTORY
+        assert f"{s['faithful_answers'][0] * 100:.1f}%" in HISTORY
+        assert f"{s['generator_usd_per_question']:.5f}" in HISTORY
+    p = data["paired"]
+    assert f"{p['wins']} / {p['losses']} / {p['ties']}" in HISTORY
+    assert data["gate_passed"] is True
+
+
+def test_the_heldout_summary_holds_numbers_only() -> None:
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+        elif isinstance(node, str):
+            assert len(node) < 40, "a long text in the summary: it must hold aggregates only"
+
+    walk(results.summary())

@@ -1,0 +1,99 @@
+{
+  "dataset": "evals/datasets/heldout_v2.jsonl",
+  "default": {
+    "tag": "heldout-default",
+    "commit": "{'commit': '4632667', 'dirty': False}",
+    "n": 72,
+    "correctness": [
+      0.7708333333333334,
+      0.6805555555555556,
+      0.8541666666666666
+    ],
+    "faithfulness": [
+      0.9830246913580247,
+      0.9629629629629629,
+      1.0
+    ],
+    "faithful_answers": [
+      0.9444444444444444,
+      0.8489254853651705,
+      0.980927077496161
+    ],
+    "false_refusals": [
+      10,
+      61
+    ],
+    "missed_refusals": [
+      1,
+      11
+    ],
+    "generator_usd_per_question": 0.0015428855555555557,
+    "total_usd": 1.00938176
+  },
+  "candidate": {
+    "tag": "heldout-candidate",
+    "commit": "{'commit': '4632667', 'dirty': True}",
+    "n": 72,
+    "correctness": [
+      0.8055555555555556,
+      0.7222222222222222,
+      0.8819444444444444
+    ],
+    "faithfulness": [
+      0.9839181286549707,
+      0.9605263157894737,
+      1.0
+    ],
+    "faithful_answers": [
+      0.9473684210526315,
+      0.8563022233952869,
+      0.9819400319037189
+    ],
+    "false_refusals": [
+      9,
+      61
+    ],
+    "missed_refusals": [
+      1,
+      11
+    ],
+    "generator_usd_per_question": 0.00175315875,
+    "total_usd": 1.1013314300000001
+  },
+  "paired": {
+    "wins": 5,
+    "losses": 1,
+    "ties": 66,
+    "difference_interval": [
+      0.0,
+      0.0763888888888889
+    ],
+    "by_category": {
+      "adversarial": {
+        "wins": 0,
+        "losses": 0
+      },
+      "comparison": {
+        "wins": 0,
+        "losses": 1
+      },
+      "factual": {
+        "wins": 1,
+        "losses": 0
+      },
+      "multi_hop": {
+        "wins": 2,
+        "losses": 0
+      },
+      "numeric": {
+        "wins": 2,
+        "losses": 0
+      },
+      "unanswerable": {
+        "wins": 0,
+        "losses": 0
+      }
+    }
+  },
+  "gate_passed": true
+}

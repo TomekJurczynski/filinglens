@@ -4,6 +4,20 @@ All notable changes are listed here, following [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
+### Changed
+
+- Defaults `RERANK_BLEND=0.3` (was 0) and `TOP_K_FINAL=8` (was 6). Rung 1 (v1.0.0) is `RERANK_BLEND=0` with `TOP_K_FINAL=6`; set both to get it back. The index and the other settings are unchanged.
+- Decided on a held-out set of 72 questions written outside the coding session, run once under a rule fixed beforehand (docs/eval-history.md). The rule was met, but the gain is small and within uncertainty: 5 wins and 1 loss against rung 1 (66 ties), correctness 0.77 to 0.81, 95% interval of the paired difference [0.000, 0.076]. Faithfulness 94% to 95%.
+- Cost: the generator costs 1.14x per question (8 chunks instead of 6); the judge and the index are unchanged.
+- Known weakness, not fixed: about 15% of answerable questions are wrongly refused (10 and 9 of 61).
+
+### Added
+
+- `scripts/heldout_summary.py`: writes `evals/summaries/heldout_v2_summary.json`, the aggregates of the held-out comparison; the README table is generated from it. The result files themselves stay local.
+- Stage 7 analysis tools: an evidence funnel, free hypothesis tests (query instruction, larger embedder, larger reranker; all rejected) and `scripts/answer_gate.py`, which applies the acceptance rule exactly.
+
 ## [1.0.0] - 2026-12-09
 
 First stable release: the API of 0.5.0 is now stable. Quality is stated in the README ("Known
